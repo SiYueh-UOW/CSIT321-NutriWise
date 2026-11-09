@@ -25,8 +25,7 @@ class UserAccountEditScreen extends StatelessWidget {
         width: double.infinity,
         child: OutlinedButton.icon(
           onPressed: () {
-            // TODO: call backend to suspend this account (US#11).
-            Navigator.pop(context);
+            Navigator.pushNamed(context, '/user-account-suspend');
           },
           icon: const Icon(Icons.block, size: 18, color: AppColors.orange),
           label: const Text('Suspend account', style: TextStyle(color: AppColors.orange, fontWeight: FontWeight.w600)),

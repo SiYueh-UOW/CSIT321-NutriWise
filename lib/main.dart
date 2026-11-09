@@ -10,6 +10,7 @@ import 'screens/user_profile_edit_screen.dart';
 import 'screens/user_accounts_screen.dart';
 import 'screens/user_account_create_screen.dart';
 import 'screens/user_account_edit_screen.dart';
+import 'screens/user_account_suspend_screen.dart';
 import 'screens/food_records_screen.dart';
 import 'screens/recipe_records_screen.dart';
 import 'screens/registered_users_screen.dart';
@@ -39,6 +40,7 @@ class NutriWiseApp extends StatelessWidget {
         '/user-accounts': (context) => const UserAccountsScreen(),
         '/user-account-create': (context) => const UserAccountCreateScreen(),
         '/user-account-edit': (context) => const UserAccountEditScreen(),
+        '/user-account-suspend': (context) => const UserAccountSuspendScreen(),
         '/food-records': (context) => const FoodRecordsScreen(),
         '/recipe-records': (context) => const RecipeRecordsScreen(),
         '/registered-users': (context) => const RegisteredUsersScreen(),
