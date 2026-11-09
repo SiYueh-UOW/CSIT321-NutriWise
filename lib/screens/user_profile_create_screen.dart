@@ -14,7 +14,6 @@ class UserProfileCreateScreen extends StatelessWidget {
 
     return SimpleFormScreen(
       title: 'Create User Profile',
-      usLabel: 'US#3',
       saveLabel: 'Create profile',
       fields: [
         AppFormField(label: 'Full name', hint: 'e.g. Tan Wei Ling', controller: nameController),

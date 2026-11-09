@@ -1,8 +1,7 @@
 import 'package:flutter/material.dart';
 import '../theme.dart';
 
-/// US#1 / US#20 — Login.
-/// This ONE screen is shared by App Users and System Admins.
+/// Login — the one screen shared by App Users and System Admins.
 /// There is no role picker here: your backend checks the account's role
 /// AFTER the password is verified, then this screen should navigate
 /// to either '/admin-home' (admin) or the regular app dashboard (user).
@@ -56,7 +55,7 @@ class _LoginScreenState extends State<LoginScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const SizedBox(height: 20),
+              const SizedBox(height: 28),
               Column(
                 children: [
                   Container(
@@ -74,13 +73,13 @@ class _LoginScreenState extends State<LoginScreen> {
                   )),
                   const SizedBox(height: 6),
                   const Text(
-                    'One login for everyone — app users and system admins alike',
+                    'Personalised nutrition tracking & meal guidance',
                     textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.4),
+                    style: TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.5),
                   ),
                 ],
               ),
-              const SizedBox(height: 32),
+              const SizedBox(height: 36),
               _buildLabel('Email'),
               const SizedBox(height: 6),
               _buildInput(_emailController, 'you@example.com', false),
@@ -111,22 +110,33 @@ class _LoginScreenState extends State<LoginScreen> {
                           width: 20, height: 20,
                           child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
                         )
-                      : const Text('Log in', style: TextStyle(fontWeight: FontWeight.w600)),
+                      : const Text('Log In', style: TextStyle(fontWeight: FontWeight.w600)),
                 ),
               ),
               const SizedBox(height: 24),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                decoration: BoxDecoration(
-                  color: AppColors.cardAltBg,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: const Text(
-                  "This screen is the same for everyone. After your password is verified, "
-                  "the system checks your account's role and takes you to the admin "
-                  "dashboard or the regular app home screen.",
-                  textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 12, color: AppColors.textSecondary, height: 1.5),
+              Row(
+                children: [
+                  Expanded(child: Container(height: 1, color: AppColors.cardBorder)),
+                  const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 12),
+                    child: Text('or', style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
+                  ),
+                  Expanded(child: Container(height: 1, color: AppColors.cardBorder)),
+                ],
+              ),
+              const SizedBox(height: 16),
+              SizedBox(
+                height: 48,
+                child: OutlinedButton.icon(
+                  onPressed: () {
+                    // TODO: wire up Google sign-in.
+                  },
+                  icon: const Icon(Icons.g_mobiledata, size: 22, color: AppColors.textPrimary),
+                  label: const Text('Continue with Google', style: TextStyle(fontWeight: FontWeight.w600, color: AppColors.textPrimary)),
+                  style: OutlinedButton.styleFrom(
+                    side: const BorderSide(color: AppColors.cardBorder),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
                 ),
               ),
               const Spacer(),

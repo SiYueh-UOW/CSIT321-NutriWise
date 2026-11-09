@@ -14,7 +14,6 @@ class UserAccountCreateScreen extends StatelessWidget {
 
     return SimpleFormScreen(
       title: 'Create User Account',
-      usLabel: 'US#8',
       saveLabel: 'Create account',
       fields: [
         AppFormField(label: 'Email', hint: 'you@example.com', controller: emailController),

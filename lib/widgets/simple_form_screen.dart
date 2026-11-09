@@ -7,7 +7,6 @@ import '../theme.dart';
 /// (app bar, spacing, save button) so each screen file stays short.
 class SimpleFormScreen extends StatelessWidget {
   final String title;
-  final String usLabel;
   final List<Widget> fields;
   final String saveLabel;
   final VoidCallback onSave;
@@ -16,7 +15,6 @@ class SimpleFormScreen extends StatelessWidget {
   const SimpleFormScreen({
     super.key,
     required this.title,
-    required this.usLabel,
     required this.fields,
     required this.onSave,
     this.saveLabel = 'Save',
@@ -39,8 +37,7 @@ class SimpleFormScreen extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(usLabel, style: AppTextStyles.label),
-              const SizedBox(height: 14),
+              const SizedBox(height: 8),
               Expanded(
                 child: ListView(
                   children: [

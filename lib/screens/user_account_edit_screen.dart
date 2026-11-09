@@ -12,7 +12,6 @@ class UserAccountEditScreen extends StatelessWidget {
 
     return SimpleFormScreen(
       title: 'Update Account',
-      usLabel: 'US#10, #11',
       saveLabel: 'Save changes',
       fields: [
         AppFormField(label: 'Email', hint: 'Email', controller: emailController),

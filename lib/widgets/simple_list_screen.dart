@@ -9,7 +9,6 @@ import 'admin_bottom_nav.dart';
 /// four separate times.
 class SimpleListScreen extends StatelessWidget {
   final String title;
-  final String usLabel;
   final int bottomNavIndex;
   final List<ListRowData> rows;
   final VoidCallback? onAdd;
@@ -17,7 +16,6 @@ class SimpleListScreen extends StatelessWidget {
   const SimpleListScreen({
     super.key,
     required this.title,
-    required this.usLabel,
     required this.bottomNavIndex,
     required this.rows,
     this.onAdd,
@@ -38,16 +36,9 @@ class SimpleListScreen extends StatelessWidget {
       ),
       body: Column(
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: Text(usLabel, style: AppTextStyles.label),
-            ),
-          ),
           Expanded(
             child: ListView.separated(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
               itemCount: rows.length,
               separatorBuilder: (_, _) => const SizedBox(height: 10),
               itemBuilder: (context, i) {

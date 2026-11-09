@@ -26,7 +26,6 @@ class UserProfileDetailScreen extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Text('US#4, #6', style: AppTextStyles.label),
             const SizedBox(height: 16),
             _detailCard([
               _row('Full name', 'Tan Wei Ling'),

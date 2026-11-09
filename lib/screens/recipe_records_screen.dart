@@ -23,8 +23,8 @@ class RecipeRecordsScreen extends StatelessWidget {
             unselectedLabelColor: AppColors.textSecondary,
             indicatorColor: AppColors.green,
             tabs: const [
-              Tab(text: 'Food · US#13'),
-              Tab(text: 'Recipe · US#14'),
+              Tab(text: 'Food'),
+              Tab(text: 'Recipe'),
             ],
             onTap: (i) {
               if (i == 0) Navigator.pushReplacementNamed(context, '/food-records');

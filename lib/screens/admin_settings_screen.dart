@@ -55,7 +55,7 @@ class AdminSettingsScreen extends StatelessWidget {
                   Navigator.pushNamedAndRemoveUntil(context, '/login', (r) => false);
                 },
                 icon: const Icon(Icons.logout, size: 18),
-                label: const Text('Log out · US#2'),
+                label: const Text('Log out'),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppColors.cardAltBg,
                   foregroundColor: AppColors.textPrimary,

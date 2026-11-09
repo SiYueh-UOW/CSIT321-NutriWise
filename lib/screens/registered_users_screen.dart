@@ -9,7 +9,6 @@ class RegisteredUsersScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return SimpleListScreen(
       title: 'Registered Users',
-      usLabel: 'US#15',
       bottomNavIndex: 4,
       rows: List.generate(8, (i) => ListRowData(
         title: 'Registered User #$i',

@@ -14,7 +14,6 @@ class UserProfileEditScreen extends StatelessWidget {
 
     return SimpleFormScreen(
       title: 'Update Profile',
-      usLabel: 'US#5',
       saveLabel: 'Save changes',
       fields: [
         AppFormField(label: 'Full name', hint: 'Full name', controller: nameController),

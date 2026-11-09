@@ -10,7 +10,6 @@ class UserProfilesScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return SimpleListScreen(
       title: 'User Profiles',
-      usLabel: 'US#4, #7',
       bottomNavIndex: 1,
       onAdd: () => Navigator.pushNamed(context, '/user-profile-create'),
       rows: List.generate(6, (i) => ListRowData(

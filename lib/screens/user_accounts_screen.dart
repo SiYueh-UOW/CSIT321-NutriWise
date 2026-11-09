@@ -10,7 +10,6 @@ class UserAccountsScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return SimpleListScreen(
       title: 'User Accounts',
-      usLabel: 'US#9, #12',
       bottomNavIndex: 2,
       onAdd: () => Navigator.pushNamed(context, '/user-account-create'),
       rows: List.generate(6, (i) {
