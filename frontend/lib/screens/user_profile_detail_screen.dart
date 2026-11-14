@@ -34,6 +34,22 @@ class UserProfileDetailScreen extends StatelessWidget {
               _row('Weight', '58 kg'),
               _row('BMI', '21.3 (Normal)'),
             ]),
+            const Spacer(),
+            SizedBox(
+              height: 50,
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: () {
+                  Navigator.pushNamed(context, '/user-profile-suspend');
+                },
+                icon: const Icon(Icons.block, size: 18, color: AppColors.orange),
+                label: const Text('Suspend profile', style: TextStyle(color: AppColors.orange, fontWeight: FontWeight.w600)),
+                style: OutlinedButton.styleFrom(
+                  side: const BorderSide(color: AppColors.orange),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                ),
+              ),
+            ),
           ],
         ),
       ),
