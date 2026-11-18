@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import '../theme.dart';
+import '../../theme.dart';
 
 /// US#11 — Suspend User Account, with a confirmation step and a
 /// required reason, reached from the "Suspend this account" button

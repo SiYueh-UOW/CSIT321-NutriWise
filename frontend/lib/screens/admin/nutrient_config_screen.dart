@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
-import '../theme.dart';
+import '../../theme.dart';
+import '../../models/app_models.dart';
 
 /// US#18 — Configure which nutrients the system tracks app-wide.
 /// Adding one makes it trackable everywhere; removing one hides it from
@@ -8,12 +9,12 @@ class NutrientConfigScreen extends StatelessWidget {
   const NutrientConfigScreen({super.key});
 
   // TODO: replace with the real list of supported nutrients from the backend.
-  static const List<_NutrientRow> _nutrients = [
-    _NutrientRow(name: 'Calories', detail: 'Unit: kcal · Required'),
-    _NutrientRow(name: 'Protein', detail: 'Unit: g · Required'),
-    _NutrientRow(name: 'Omega-3', detail: 'Unit: g · Optional (nullable)'),
-    _NutrientRow(name: 'Omega-6', detail: 'Unit: g · Optional (nullable)'),
-    _NutrientRow(name: 'Water', detail: 'Unit: ml · Required'),
+  static const List<Nutrient> _nutrients = [
+    Nutrient(id: 'n1', name: 'Calories', unit: 'kcal', required: true),
+    Nutrient(id: 'n2', name: 'Protein', unit: 'g', required: true),
+    Nutrient(id: 'n3', name: 'Omega-3', unit: 'g', required: false),
+    Nutrient(id: 'n4', name: 'Omega-6', unit: 'g', required: false),
+    Nutrient(id: 'n5', name: 'Water', unit: 'ml', required: true),
   ];
 
   @override
@@ -28,11 +29,7 @@ class NutrientConfigScreen extends StatelessWidget {
         actions: [
           IconButton(
             icon: const Icon(Icons.add, color: AppColors.textPrimary),
-            onPressed: () {
-              // TODO: open an "Add nutrient" form (name, unit, required/optional),
-              // then call the backend to create it. Block on a duplicate name
-              // (per the alt flow) with an inline error.
-            },
+            onPressed: () => Navigator.pushNamed(context, '/nutrient-add'),
           ),
         ],
       ),
@@ -57,15 +54,15 @@ class NutrientConfigScreen extends StatelessWidget {
                       children: [
                         Text(n.name, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
                         const SizedBox(height: 2),
-                        Text(n.detail, style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+                        Text('Unit: ${n.unit} · ${n.required ? 'Required' : 'Optional (nullable)'}', style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
                       ],
                     ),
                   ),
                   TextButton(
-                    // TODO: open an "Edit nutrient" form; treat items missing this
-                    // nutrient as null in calculations rather than failing (per
-                    // the alt flow), and show an error with retry if the save fails.
-                    onPressed: () {},
+                    // TODO: treat items missing this nutrient as null in
+                    // calculations rather than failing (per the alt flow),
+                    // and show an error with retry if the save fails.
+                    onPressed: () => Navigator.pushNamed(context, '/nutrient-edit', arguments: n),
                     child: const Text('Edit', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.green)),
                   ),
                 ],
@@ -89,11 +86,4 @@ class NutrientConfigScreen extends StatelessWidget {
       ),
     );
   }
-}
-
-class _NutrientRow {
-  final String name;
-  final String detail;
-
-  const _NutrientRow({required this.name, required this.detail});
 }

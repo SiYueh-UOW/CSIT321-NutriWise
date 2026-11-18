@@ -1,12 +1,21 @@
 import 'package:flutter/material.dart';
-import '../theme.dart';
+import '../../theme.dart';
+import '../../models/app_models.dart';
 
 /// US#4, #6 — View a single User Profile's details.
+/// Expects a [UserProfile] passed as the route argument from the profiles list.
 class UserProfileDetailScreen extends StatelessWidget {
   const UserProfileDetailScreen({super.key});
 
+  static const _fallback = UserProfile(
+    id: 'profile_0', fullName: 'Tan Wei Ling', email: 'profile_user_0@email.com',
+    age: '24', heightCm: '165', weightKg: '58', bmi: '21.3 (Normal)',
+  );
+
   @override
   Widget build(BuildContext context) {
+    final profile = ModalRoute.of(context)?.settings.arguments as UserProfile? ?? _fallback;
+
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
@@ -17,7 +26,7 @@ class UserProfileDetailScreen extends StatelessWidget {
         actions: [
           IconButton(
             icon: const Icon(Icons.edit_outlined, color: AppColors.textPrimary),
-            onPressed: () => Navigator.pushNamed(context, '/user-profile-edit'),
+            onPressed: () => Navigator.pushNamed(context, '/user-profile-edit', arguments: profile),
           ),
         ],
       ),
@@ -28,11 +37,11 @@ class UserProfileDetailScreen extends StatelessWidget {
           children: [
             const SizedBox(height: 16),
             _detailCard([
-              _row('Full name', 'Tan Wei Ling'),
-              _row('Age', '24'),
-              _row('Height', '165 cm'),
-              _row('Weight', '58 kg'),
-              _row('BMI', '21.3 (Normal)'),
+              _row('Full name', profile.fullName),
+              _row('Age', profile.age),
+              _row('Height', '${profile.heightCm} cm'),
+              _row('Weight', '${profile.weightKg} kg'),
+              _row('BMI', profile.bmi),
             ]),
             const Spacer(),
             SizedBox(
@@ -40,7 +49,7 @@ class UserProfileDetailScreen extends StatelessWidget {
               width: double.infinity,
               child: OutlinedButton.icon(
                 onPressed: () {
-                  Navigator.pushNamed(context, '/user-profile-suspend');
+                  Navigator.pushNamed(context, '/user-profile-suspend', arguments: profile);
                 },
                 icon: const Icon(Icons.block, size: 18, color: AppColors.orange),
                 label: const Text('Suspend profile', style: TextStyle(color: AppColors.orange, fontWeight: FontWeight.w600)),

@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import '../theme.dart';
+import '../../theme.dart';
 
 /// US#19 — Manage external API configurations (recipe/food data services)
 /// so those integrations keep working.

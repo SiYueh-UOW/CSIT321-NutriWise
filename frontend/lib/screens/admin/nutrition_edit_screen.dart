@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
-import '../theme.dart';
-import '../widgets/simple_form_screen.dart';
+import '../../theme.dart';
+import '../../widgets/simple_form_screen.dart';
+import '../../models/app_models.dart';
 
 /// US#17 — Edit a food entry's nutritional values. Omega-3/6 may be left
 /// blank (treated as unavailable, not zero); the other values are required
 /// and must be non-negative numbers.
+/// Expects the [FoodEntry] being edited as the route argument from
+/// NutritionManagementScreen.
 class NutritionEditScreen extends StatefulWidget {
   const NutritionEditScreen({super.key});
 
@@ -13,18 +16,31 @@ class NutritionEditScreen extends StatefulWidget {
 }
 
 class _NutritionEditScreenState extends State<NutritionEditScreen> {
-  // TODO: pre-fill these from the selected food entry's current values
-  // (the entry name is passed in as the route argument from
-  // NutritionManagementScreen).
-  final _caloriesController = TextEditingController(text: '165');
-  final _proteinController = TextEditingController(text: '31');
-  final _fatController = TextEditingController(text: '3.6');
-  final _omega3Controller = TextEditingController();
-  final _omega6Controller = TextEditingController();
+  late final TextEditingController _caloriesController;
+  late final TextEditingController _proteinController;
+  late final TextEditingController _fatController;
+  late final TextEditingController _omega3Controller;
+  late final TextEditingController _omega6Controller;
+  FoodEntry? _entry;
+  bool _initialized = false;
 
   String? _caloriesError;
   String? _proteinError;
   String? _fatError;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_initialized) return;
+    _initialized = true;
+
+    _entry = ModalRoute.of(context)?.settings.arguments as FoodEntry?;
+    _caloriesController = TextEditingController(text: _entry?.calories ?? '');
+    _proteinController = TextEditingController(text: _entry?.protein ?? '');
+    _fatController = TextEditingController(text: _entry?.fat ?? '');
+    _omega3Controller = TextEditingController(text: _entry?.omega3 ?? '');
+    _omega6Controller = TextEditingController(text: _entry?.omega6 ?? '');
+  }
 
   @override
   void dispose() {
@@ -55,14 +71,14 @@ class _NutritionEditScreenState extends State<NutritionEditScreen> {
     // TODO: call backend to update this food entry's nutritional values:
     //   calories, protein, fat (required numbers)
     //   omega3/omega6 (nullable — send null if left blank, not 0)
-    // e.g. await ApiService.updateNutrition(entryId, {...});
+    // e.g. await ApiService.updateNutrition(_entry!.id, {...});
 
     Navigator.pop(context);
   }
 
   @override
   Widget build(BuildContext context) {
-    final entryName = ModalRoute.of(context)?.settings.arguments as String? ?? 'Food Entry';
+    final entryName = _entry?.name ?? 'Food Entry';
 
     return SimpleFormScreen(
       title: entryName,

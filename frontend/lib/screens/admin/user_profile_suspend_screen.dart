@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import '../theme.dart';
+import '../../theme.dart';
 
 /// US#6 — Suspend User Profile, with a confirmation step and a
 /// required reason, reached from the "Suspend profile" button on the

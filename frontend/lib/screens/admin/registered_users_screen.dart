@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import '../widgets/simple_list_screen.dart';
+import '../../widgets/simple_list_screen.dart';
 
 /// US#15 — Registered Users overview.
 class RegisteredUsersScreen extends StatelessWidget {

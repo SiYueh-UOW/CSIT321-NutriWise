@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import '../theme.dart';
+import '../../theme.dart';
 
 /// US#16 — View recent system activity (errors, login attempts, data
 /// changes). Reached from the Dashboard's "System Management" section
