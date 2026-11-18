@@ -48,6 +48,7 @@ class _RecommendationsScreenState extends State<RecommendationsScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppColors.background,
+      resizeToAvoidBottomInset: false,
       body: SafeArea(
         bottom: false,
         child: Column(
@@ -56,12 +57,15 @@ class _RecommendationsScreenState extends State<RecommendationsScreen> {
               padding: const EdgeInsets.fromLTRB(24, 22, 24, 14),
               child: Row(
                 children: const [
-                  Text('For you', style: TextStyle(fontFamily: 'Fraunces', fontSize: 19, fontWeight: FontWeight.w600)),
+                  Text('For you', style: TextStyle(fontFamily: 'Fraunces', fontSize: 19, fontWeight: FontWeight.w600, color: AppColors.textPrimary)),
                 ],
               ),
             ),
             Expanded(
-              child: ListView(
+              child: Column(
+                children: [
+                  Expanded(
+                    child: ListView(
                 padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
                 children: [
                   // US#54 — recommendations consider current nutrient intake (omega-3 gap banner)
@@ -150,12 +154,15 @@ class _RecommendationsScreenState extends State<RecommendationsScreen> {
                   const SizedBox(height: 10),
                   _goalRow(context, _chiaBowl, 'Omega-3 · 210 kcal'),
                 ],
+                    ),
+                  ),
+                  const AppBottomNav(currentIndex: 2),
+                ],
               ),
             ),
           ],
         ),
       ),
-      bottomNavigationBar: const AppBottomNav(currentIndex: 2),
     );
   }
 

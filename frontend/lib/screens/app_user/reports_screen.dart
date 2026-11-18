@@ -29,6 +29,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppColors.background,
+      resizeToAvoidBottomInset: false,
       body: SafeArea(
         bottom: false,
         child: Column(
@@ -38,7 +39,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Text('Progress', style: TextStyle(fontFamily: 'Fraunces', fontSize: 19, fontWeight: FontWeight.w600)),
+                  const Text('Progress', style: TextStyle(fontFamily: 'Fraunces', fontSize: 19, fontWeight: FontWeight.w600, color: AppColors.textPrimary)),
                   // US#67/68/69 — Day / Week / Month report toggle.
                   Container(
                     padding: const EdgeInsets.all(3),
@@ -92,7 +93,10 @@ class _ReportsScreenState extends State<ReportsScreen> {
               ),
             ),
             Expanded(
-              child: ListView(
+              child: Column(
+                children: [
+                  Expanded(
+                    child: ListView(
                 padding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
                 children: [
                   Container(
@@ -180,12 +184,15 @@ class _ReportsScreenState extends State<ReportsScreen> {
                   const SizedBox(height: 10),
                   _streakTile(Icons.auto_awesome, const Color(0xFFFBEADF), AppColors.orange, 'Protein goal met 5/7 days', 'Closest yet to your weekly target'),
                 ],
+                    ),
+                  ),
+                  const AppBottomNav(currentIndex: 3),
+                ],
               ),
             ),
           ],
         ),
       ),
-      bottomNavigationBar: const AppBottomNav(currentIndex: 3),
     );
   }
 
