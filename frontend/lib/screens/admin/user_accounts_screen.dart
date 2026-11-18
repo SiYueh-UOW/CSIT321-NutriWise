@@ -19,6 +19,7 @@ class UserAccountsScreen extends StatelessWidget {
     return SimpleListScreen(
       title: 'User Accounts',
       bottomNavIndex: 2,
+      searchHint: 'Search user accounts',
       onAdd: () => Navigator.pushNamed(context, '/user-account-create'),
       rows: accounts.map((a) {
         return ListRowData(

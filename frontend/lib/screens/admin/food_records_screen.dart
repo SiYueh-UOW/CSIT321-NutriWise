@@ -15,13 +15,22 @@ class FoodRecordsScreen extends StatefulWidget {
 
 class _FoodRecordsScreenState extends State<FoodRecordsScreen> {
   // TODO: replace with the real food-records list from the backend
-  // (e.g. GET /admin/food-records), and wire the search field to filter it.
+  // (e.g. GET /admin/food-records).
   final List<FoodRecord> _records = [
     const FoodRecord(id: 'fr1', name: 'Chicken rice, 1 plate', kcal: '620', protein: '28', source: 'Food API', status: 'Verified'),
     const FoodRecord(id: 'fr2', name: 'Roti prata, 1 piece', kcal: '130', protein: '3', source: 'User submitted', status: 'Flagged'),
     const FoodRecord(id: 'fr3', name: 'Greek yogurt, plain, 100g', kcal: '59', protein: '10', source: 'Food API', status: 'Verified'),
     const FoodRecord(id: 'fr4', name: 'Teh tarik, 1 cup', kcal: '130', protein: '2', source: 'User submitted', status: 'Flagged'),
   ];
+
+  String _query = '';
+
+  List<FoodRecord> get _filtered {
+    final q = _query.trim().toLowerCase();
+    if (q.isEmpty) return _records;
+    return _records.where((r) =>
+        r.name.toLowerCase().contains(q) || r.source.toLowerCase().contains(q)).toList();
+  }
 
   void _delete(FoodRecord record) {
     showDialog(
@@ -88,6 +97,7 @@ class _FoodRecordsScreenState extends State<FoodRecordsScreen> {
                 padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
                 children: [
                   TextField(
+                    onChanged: (v) => setState(() => _query = v),
                     decoration: InputDecoration(
                       hintText: 'Search food records',
                       prefixIcon: const Icon(Icons.search, size: 20, color: AppColors.textMuted),
@@ -106,10 +116,18 @@ class _FoodRecordsScreenState extends State<FoodRecordsScreen> {
                     style: const TextStyle(fontSize: 12, color: AppColors.textSecondary, height: 1.5),
                   ),
                   const SizedBox(height: 16),
-                  for (final record in _records) ...[
-                    _recordCard(record),
-                    const SizedBox(height: 10),
-                  ],
+                  if (_filtered.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 24),
+                      child: Center(
+                        child: Text('No results for "${_query.trim()}"', style: const TextStyle(fontSize: 13, color: AppColors.textMuted)),
+                      ),
+                    )
+                  else
+                    for (final record in _filtered) ...[
+                      _recordCard(record),
+                      const SizedBox(height: 10),
+                    ],
                 ],
               ),
             ),

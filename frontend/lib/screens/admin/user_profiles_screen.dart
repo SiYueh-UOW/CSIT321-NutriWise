@@ -28,6 +28,7 @@ class UserProfilesScreen extends StatelessWidget {
     return SimpleListScreen(
       title: 'User Profiles',
       bottomNavIndex: 1,
+      searchHint: 'Search user profiles',
       onAdd: () => Navigator.pushNamed(context, '/user-profile-create'),
       rows: profiles.map((p) => ListRowData(
         title: p.fullName,

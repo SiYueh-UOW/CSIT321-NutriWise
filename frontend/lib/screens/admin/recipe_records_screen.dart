@@ -15,7 +15,7 @@ class RecipeRecordsScreen extends StatefulWidget {
 
 class _RecipeRecordsScreenState extends State<RecipeRecordsScreen> {
   // TODO: replace with the real recipe-records list from the backend
-  // (e.g. GET /admin/recipe-records), and wire the search field to filter it.
+  // (e.g. GET /admin/recipe-records).
   final List<RecipeRecord> _records = [
     const RecipeRecord(
       id: 'rr1', name: 'Baked salmon with greens',
@@ -38,6 +38,17 @@ class _RecipeRecordsScreenState extends State<RecipeRecordsScreen> {
       submittedBy: 'Kumar Selvam', submittedTimeText: '5 days ago', status: 'Flagged',
     ),
   ];
+
+  String _query = '';
+
+  List<RecipeRecord> get _filtered {
+    final q = _query.trim().toLowerCase();
+    if (q.isEmpty) return _records;
+    return _records.where((r) =>
+        r.name.toLowerCase().contains(q) ||
+        r.ingredients.toLowerCase().contains(q) ||
+        (r.submittedBy?.toLowerCase().contains(q) ?? false)).toList();
+  }
 
   void _remove(RecipeRecord record) {
     showDialog(
@@ -104,6 +115,7 @@ class _RecipeRecordsScreenState extends State<RecipeRecordsScreen> {
                 padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
                 children: [
                   TextField(
+                    onChanged: (v) => setState(() => _query = v),
                     decoration: InputDecoration(
                       hintText: 'Search recipe records',
                       prefixIcon: const Icon(Icons.search, size: 20, color: AppColors.textMuted),
@@ -122,10 +134,18 @@ class _RecipeRecordsScreenState extends State<RecipeRecordsScreen> {
                     style: const TextStyle(fontSize: 12, color: AppColors.textSecondary, height: 1.5),
                   ),
                   const SizedBox(height: 16),
-                  for (final record in _records) ...[
-                    _recordCard(record),
-                    const SizedBox(height: 10),
-                  ],
+                  if (_filtered.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 24),
+                      child: Center(
+                        child: Text('No results for "${_query.trim()}"', style: const TextStyle(fontSize: 13, color: AppColors.textMuted)),
+                      ),
+                    )
+                  else
+                    for (final record in _filtered) ...[
+                      _recordCard(record),
+                      const SizedBox(height: 10),
+                    ],
                 ],
               ),
             ),
