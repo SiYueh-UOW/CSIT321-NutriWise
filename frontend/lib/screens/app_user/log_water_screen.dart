@@ -45,7 +45,7 @@ class _LogWaterScreenState extends State<LogWaterScreen> {
               ),
             ),
             Expanded(
-              child: Padding(
+              child: SingleChildScrollView(
                 padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -85,7 +85,7 @@ class _LogWaterScreenState extends State<LogWaterScreen> {
                         Expanded(child: _amountButton('+500ml', 'Large bottle', () => _add(0.5))),
                       ],
                     ),
-                    const Spacer(),
+                    const SizedBox(height: 32),
                     SizedBox(
                       width: double.infinity,
                       height: 50,

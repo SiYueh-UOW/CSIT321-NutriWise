@@ -30,7 +30,7 @@ class UserProfileDetailScreen extends StatelessWidget {
           ),
         ],
       ),
-      body: Padding(
+      body: SingleChildScrollView(
         padding: const EdgeInsets.all(20),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -43,7 +43,7 @@ class UserProfileDetailScreen extends StatelessWidget {
               _row('Weight', '${profile.weightKg} kg'),
               _row('BMI', profile.bmi),
             ]),
-            const Spacer(),
+            const SizedBox(height: 32),
             SizedBox(
               height: 50,
               width: double.infinity,

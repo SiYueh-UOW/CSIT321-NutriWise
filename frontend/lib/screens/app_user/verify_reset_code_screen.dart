@@ -55,7 +55,7 @@ class _VerifyResetCodeScreenState extends State<VerifyResetCodeScreen> {
               ),
             ),
             Expanded(
-              child: Padding(
+              child: SingleChildScrollView(
                 padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -95,7 +95,7 @@ class _VerifyResetCodeScreenState extends State<VerifyResetCodeScreen> {
                         child: const Text('Resend', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
                       ),
                     ),
-                    const Spacer(),
+                    const SizedBox(height: 32),
                     SizedBox(
                       width: double.infinity,
                       height: 50,

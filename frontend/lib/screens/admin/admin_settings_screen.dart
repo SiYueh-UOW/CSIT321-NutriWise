@@ -17,7 +17,7 @@ class AdminSettingsScreen extends StatelessWidget {
         iconTheme: const IconThemeData(color: AppColors.textPrimary),
         title: const Text('Account', style: TextStyle(color: AppColors.textPrimary, fontFamily: 'Fraunces')),
       ),
-      body: Padding(
+      body: SingleChildScrollView(
         padding: const EdgeInsets.all(20),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -46,7 +46,7 @@ class AdminSettingsScreen extends StatelessWidget {
             const SizedBox(height: 20),
             _menuItem(Icons.settings_outlined, 'Account settings'),
             _menuItem(Icons.notifications_outlined, 'Notification preferences'),
-            const Spacer(),
+            const SizedBox(height: 32),
             SizedBox(
               height: 50,
               child: ElevatedButton.icon(
