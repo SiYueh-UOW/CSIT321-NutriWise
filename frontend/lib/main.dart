@@ -3,6 +3,8 @@ import 'theme.dart';
 import 'screens/login_screen.dart';
 import 'screens/admin/admin_home_screen.dart';
 import 'screens/admin/admin_settings_screen.dart';
+import 'screens/admin/admin_account_settings_screen.dart';
+import 'screens/admin/admin_notification_preferences_screen.dart';
 import 'screens/admin/user_profiles_screen.dart';
 import 'screens/admin/user_profile_create_screen.dart';
 import 'screens/admin/user_profile_detail_screen.dart';
@@ -13,7 +15,9 @@ import 'screens/admin/user_account_create_screen.dart';
 import 'screens/admin/user_account_edit_screen.dart';
 import 'screens/admin/user_account_suspend_screen.dart';
 import 'screens/admin/food_records_screen.dart';
+import 'screens/admin/food_record_edit_screen.dart';
 import 'screens/admin/recipe_records_screen.dart';
+import 'screens/admin/recipe_record_edit_screen.dart';
 import 'screens/admin/registered_users_screen.dart';
 import 'screens/admin/system_activity_screen.dart';
 import 'screens/admin/nutrition_management_screen.dart';
@@ -46,6 +50,8 @@ class NutriWiseApp extends StatelessWidget {
         '/login': (context) => const LoginScreen(),
         '/admin-home': (context) => const AdminHomeScreen(),
         '/admin-settings': (context) => const AdminSettingsScreen(),
+        '/admin-account-settings': (context) => const AdminAccountSettingsScreen(),
+        '/admin-notification-preferences': (context) => const AdminNotificationPreferencesScreen(),
         '/user-profiles': (context) => const UserProfilesScreen(),
         '/user-profile-create': (context) => const UserProfileCreateScreen(),
         '/user-profile-detail': (context) => const UserProfileDetailScreen(),
@@ -56,7 +62,9 @@ class NutriWiseApp extends StatelessWidget {
         '/user-account-edit': (context) => const UserAccountEditScreen(),
         '/user-account-suspend': (context) => const UserAccountSuspendScreen(),
         '/food-records': (context) => const FoodRecordsScreen(),
+        '/food-record-edit': (context) => const FoodRecordEditScreen(),
         '/recipe-records': (context) => const RecipeRecordsScreen(),
+        '/recipe-record-edit': (context) => const RecipeRecordEditScreen(),
         '/registered-users': (context) => const RegisteredUsersScreen(),
         '/system-activity': (context) => const SystemActivityScreen(),
         '/nutrition-management': (context) => const NutritionManagementScreen(),

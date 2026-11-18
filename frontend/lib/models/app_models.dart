@@ -76,6 +76,60 @@ class Nutrient {
   });
 }
 
+class FoodRecord {
+  final String id;
+  final String name;
+  final String kcal;
+  final String protein;
+  final String source; // 'Food API' or 'User submitted'
+  final String status; // 'Verified' or 'Flagged'
+
+  const FoodRecord({
+    required this.id,
+    required this.name,
+    required this.kcal,
+    required this.protein,
+    required this.source,
+    required this.status,
+  });
+}
+
+class RecipeRecord {
+  final String id;
+  final String name;
+  final String ingredients;
+  final String? submittedBy; // null if sourced from Recipe API
+  final String? submittedTimeText; // e.g. "2 days ago"; null if from Recipe API
+  final String status; // 'Verified' or 'Flagged'
+
+  const RecipeRecord({
+    required this.id,
+    required this.name,
+    required this.ingredients,
+    this.submittedBy,
+    this.submittedTimeText,
+    required this.status,
+  });
+
+  bool get fromApi => submittedBy == null;
+}
+
+class RegisteredUser {
+  final String id;
+  final String name;
+  final String registeredText; // e.g. "Registered 12 Jan 2026"
+  final String activityText; // e.g. "Active today", "Last seen 42d ago"
+  final String status; // 'Active', 'Inactive', or 'Suspended'
+
+  const RegisteredUser({
+    required this.id,
+    required this.name,
+    required this.registeredText,
+    required this.activityText,
+    required this.status,
+  });
+}
+
 class FoodEntry {
   final String id;
   final String name;

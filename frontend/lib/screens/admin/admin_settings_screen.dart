@@ -44,8 +44,8 @@ class AdminSettingsScreen extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 20),
-            _menuItem(Icons.settings_outlined, 'Account settings'),
-            _menuItem(Icons.notifications_outlined, 'Notification preferences'),
+            _menuItem(context, Icons.settings_outlined, 'Account settings', '/admin-account-settings'),
+            _menuItem(context, Icons.notifications_outlined, 'Notification preferences', '/admin-notification-preferences'),
             const SizedBox(height: 32),
             SizedBox(
               height: 50,
@@ -69,23 +69,29 @@ class AdminSettingsScreen extends StatelessWidget {
     );
   }
 
-  Widget _menuItem(IconData icon, String label) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        border: Border.all(color: AppColors.cardBorder),
+  Widget _menuItem(BuildContext context, IconData icon, String label, String route) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: InkWell(
+        onTap: () => Navigator.pushNamed(context, route),
         borderRadius: BorderRadius.circular(12),
-      ),
-      child: Row(
-        children: [
-          Icon(icon, size: 18, color: AppColors.textSecondary),
-          const SizedBox(width: 12),
-          Text(label, style: const TextStyle(fontSize: 13)),
-          const Spacer(),
-          const Icon(Icons.chevron_right, size: 18, color: AppColors.textMuted),
-        ],
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            border: Border.all(color: AppColors.cardBorder),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Row(
+            children: [
+              Icon(icon, size: 18, color: AppColors.textSecondary),
+              const SizedBox(width: 12),
+              Text(label, style: const TextStyle(fontSize: 13)),
+              const Spacer(),
+              const Icon(Icons.chevron_right, size: 18, color: AppColors.textMuted),
+            ],
+          ),
+        ),
       ),
     );
   }
