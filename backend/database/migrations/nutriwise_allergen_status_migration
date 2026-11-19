@@ -1,8 +1,0 @@
--- One-time migration for existing NutriWise databases ONLY.
--- Do not run if recipes already has allergen_review_status.
-USE nutriwise;
-ALTER TABLE recipes
-  ADD COLUMN allergen_review_status ENUM('UNVERIFIED','VERIFIED')
-  NOT NULL DEFAULT 'UNVERIFIED'
-  AFTER source;
--- Existing recipes default to UNVERIFIED until reviewed.
