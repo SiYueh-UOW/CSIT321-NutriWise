@@ -2,16 +2,16 @@ import 'package:flutter/material.dart';
 import '../theme.dart';
 import 'admin_bottom_nav.dart';
 
-/// A reusable list-screen layout used by User Profiles, User Accounts,
-/// Food/Recipe Records and Registered Users (US#4/#7, #9/#12, #13, #14, #15).
-/// Each of those screens mostly differs in title, data and which detail
-/// screen a row navigates to — so this widget avoids repeating that layout
-/// four separate times.
-class SimpleListScreen extends StatelessWidget {
+/// A reusable list-screen layout used by User Profiles and User Accounts
+/// (US#4/#7, #9/#12). Includes a search field that filters rows by title
+/// or subtitle as the admin types (satisfies US#7 "search user profiles"
+/// and US#12 "search user accounts").
+class SimpleListScreen extends StatefulWidget {
   final String title;
   final int bottomNavIndex;
   final List<ListRowData> rows;
   final VoidCallback? onAdd;
+  final String searchHint;
 
   const SimpleListScreen({
     super.key,
@@ -19,23 +19,60 @@ class SimpleListScreen extends StatelessWidget {
     required this.bottomNavIndex,
     required this.rows,
     this.onAdd,
+    this.searchHint = 'Search',
   });
 
   @override
+  State<SimpleListScreen> createState() => _SimpleListScreenState();
+}
+
+class _SimpleListScreenState extends State<SimpleListScreen> {
+  String _query = '';
+
+  @override
   Widget build(BuildContext context) {
+    final q = _query.trim().toLowerCase();
+    final rows = q.isEmpty
+        ? widget.rows
+        : widget.rows
+            .where((r) => r.title.toLowerCase().contains(q) || r.subtitle.toLowerCase().contains(q))
+            .toList();
+
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
         backgroundColor: AppColors.background,
         elevation: 0,
         iconTheme: const IconThemeData(color: AppColors.textPrimary),
-        title: Text(title, style: const TextStyle(color: AppColors.textPrimary, fontFamily: 'Fraunces', fontSize: 18)),
-        actions: onAdd == null ? null : [
-          IconButton(icon: const Icon(Icons.add, color: AppColors.textPrimary), onPressed: onAdd),
+        title: Text(widget.title, style: const TextStyle(color: AppColors.textPrimary, fontFamily: 'Fraunces', fontSize: 18)),
+        actions: widget.onAdd == null ? null : [
+          IconButton(icon: const Icon(Icons.add, color: AppColors.textPrimary), onPressed: widget.onAdd),
         ],
       ),
       body: Column(
         children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+            child: TextField(
+              onChanged: (v) => setState(() => _query = v),
+              decoration: InputDecoration(
+                hintText: widget.searchHint,
+                prefixIcon: const Icon(Icons.search, size: 20, color: AppColors.textMuted),
+                filled: true,
+                fillColor: Colors.white,
+                contentPadding: const EdgeInsets.symmetric(vertical: 14),
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: AppColors.cardBorder)),
+                enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: AppColors.cardBorder)),
+              ),
+            ),
+          ),
+          if (rows.isEmpty)
+            Expanded(
+              child: Center(
+                child: Text('No results for "${_query.trim()}"', style: const TextStyle(fontSize: 13, color: AppColors.textMuted)),
+              ),
+            )
+          else
           Expanded(
             child: ListView.separated(
               padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
@@ -86,7 +123,7 @@ class SimpleListScreen extends StatelessWidget {
               },
             ),
           ),
-          AdminBottomNav(currentIndex: bottomNavIndex),
+          AdminBottomNav(currentIndex: widget.bottomNavIndex),
         ],
       ),
     );
