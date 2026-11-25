@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../theme.dart';
+import '../../models/app_models.dart';
 
 /// US#17 — Update Nutritional Information: search/select a food entry,
 /// then edit its nutrient values on NutritionEditScreen.
@@ -7,11 +8,11 @@ class NutritionManagementScreen extends StatelessWidget {
   const NutritionManagementScreen({super.key});
 
   // TODO: replace with the real food-entry search results from the backend.
-  static const List<String> _entries = [
-    'Grilled Chicken Breast',
-    'Salmon Fillet',
-    'Brown Rice',
-    'Avocado',
+  static const List<FoodEntry> _entries = [
+    FoodEntry(id: 'f1', name: 'Grilled Chicken Breast', calories: '165', protein: '31', fat: '3.6'),
+    FoodEntry(id: 'f2', name: 'Salmon Fillet', calories: '208', protein: '20', fat: '13'),
+    FoodEntry(id: 'f3', name: 'Brown Rice', calories: '112', protein: '2.6', fat: '0.9'),
+    FoodEntry(id: 'f4', name: 'Avocado', calories: '160', protein: '2', fat: '15'),
   ];
 
   @override
@@ -53,9 +54,9 @@ class NutritionManagementScreen extends StatelessWidget {
                 itemCount: _entries.length,
                 separatorBuilder: (_, _) => const SizedBox(height: 10),
                 itemBuilder: (context, i) {
-                  final name = _entries[i];
+                  final entry = _entries[i];
                   return InkWell(
-                    onTap: () => Navigator.pushNamed(context, '/nutrition-edit', arguments: name),
+                    onTap: () => Navigator.pushNamed(context, '/nutrition-edit', arguments: entry),
                     borderRadius: BorderRadius.circular(14),
                     child: Container(
                       padding: const EdgeInsets.all(14),
@@ -66,7 +67,7 @@ class NutritionManagementScreen extends StatelessWidget {
                       ),
                       child: Row(
                         children: [
-                          Expanded(child: Text(name, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600))),
+                          Expanded(child: Text(entry.name, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600))),
                           const Icon(Icons.chevron_right, size: 18, color: AppColors.textMuted),
                         ],
                       ),

@@ -1,0 +1,198 @@
+-- NutriWise demonstration seed data (illustrative, not validated nutritional data)
+-- Run after importing nutriwise_schema_updated.sql. Does not create demo users or passwords.
+-- Requires recipes.allergen_review_status (UNVERIFIED by default) and the
+-- recipe_dietary_preferences table (added in 001_recipe_dietary_preferences.sql / updated schema).
+-- Intended for a fresh/disposable development database.
+-- Food nutrition values are illustrative, not sourced from a validated nutrition database.
+-- Omega-3/6 values below are rounded approximations per 100 g so the omega-3 demo works.
+-- 'Egg, Boiled' is deliberately left NULL (unknown) to demonstrate NFR-11 (missing omega data).
+-- Recipe totals are recalculated from ingredient amounts below.
+-- All sample recipes remain UNVERIFIED for allergy safety; known Fish/Soy mappings
+-- are examples only. Do NOT treat absence of a mapping as proof of safety.
+USE nutriwise;
+-- MySQL Workbench enables 'safe update mode' by default, which blocks the UPDATE statements
+-- below (error 1175). Turn it off for this session only.
+SET SQL_SAFE_UPDATES = 0;
+START TRANSACTION;
+
+INSERT INTO allergens (name)
+SELECT x.name FROM (
+ SELECT 'Peanut' name UNION ALL SELECT 'Milk' UNION ALL SELECT 'Egg'
+ UNION ALL SELECT 'Fish' UNION ALL SELECT 'Soy' UNION ALL SELECT 'Wheat'
+) x WHERE NOT EXISTS (SELECT 1 FROM allergens a WHERE a.name=x.name);
+
+INSERT INTO dietary_preferences (name)
+SELECT x.name FROM (
+ SELECT 'Vegetarian' name UNION ALL SELECT 'Vegan' UNION ALL SELECT 'Pescatarian'
+) x WHERE NOT EXISTS (SELECT 1 FROM dietary_preferences p WHERE p.name=x.name);
+
+INSERT INTO foods (name,source,default_serving_size,serving_unit,calories_kcal,protein_g,omega3_g,omega6_g)
+SELECT x.name,'ADMIN',100,'g',x.calories,x.protein,x.omega3,x.omega6 FROM (
+ SELECT 'White Rice, Cooked' name,130 calories,2.7 protein,0.003 omega3,0.050 omega6
+ UNION ALL SELECT 'Chicken Breast, Cooked',165,31.0,0.040,0.700
+ UNION ALL SELECT 'Salmon, Cooked',208,20.0,2.000,0.200
+ UNION ALL SELECT 'Mackerel, Cooked',262,24.0,2.500,0.250
+ UNION ALL SELECT 'Broccoli, Cooked',35,2.4,0.100,0.030
+ UNION ALL SELECT 'Egg, Boiled',155,12.6,NULL,NULL
+ UNION ALL SELECT 'Rolled Oats',389,16.9,0.110,2.400
+ UNION ALL SELECT 'Banana',89,1.1,0.030,0.050
+ UNION ALL SELECT 'Tofu',76,8.0,0.400,2.200
+) x WHERE NOT EXISTS (SELECT 1 FROM foods f WHERE f.name=x.name AND f.source='ADMIN');
+
+-- If the foods were seeded earlier with NULL omega values, update them here (re-run safe).
+-- 'Egg, Boiled' is intentionally NOT listed: it stays NULL (unknown).
+UPDATE foods f JOIN (
+ SELECT 'White Rice, Cooked' name,0.003 o3,0.050 o6
+ UNION ALL SELECT 'Chicken Breast, Cooked',0.040,0.700
+ UNION ALL SELECT 'Broccoli, Cooked',0.100,0.030
+ UNION ALL SELECT 'Rolled Oats',0.110,2.400
+ UNION ALL SELECT 'Banana',0.030,0.050
+ UNION ALL SELECT 'Tofu',0.400,2.200
+) v ON v.name=f.name
+SET f.omega3_g=v.o3, f.omega6_g=v.o6
+WHERE f.source='ADMIN';
+
+INSERT INTO recipes (name,description,instructions,servings,source,calories_kcal,protein_g,omega3_g,omega6_g)
+SELECT x.name,x.description,x.instructions,1,'ADMIN',x.calories,x.protein,x.omega3,x.omega6 FROM (
+ SELECT 'Chicken Rice Bowl' name,'Rice with chicken and broccoli' description,'Cook rice, prepare chicken and steam broccoli.' instructions,480 calories,42 protein,NULL omega3,NULL omega6
+ UNION ALL SELECT 'Salmon Rice Bowl','Salmon with rice and broccoli','Cook rice, prepare salmon and steam broccoli.',520,35,2.000,0.200
+ UNION ALL SELECT 'Mackerel Rice Bowl','Mackerel with rice and broccoli','Cook rice, grill mackerel and steam broccoli.',540,35,2.500,0.250
+ UNION ALL SELECT 'Tofu Broccoli Bowl','Tofu with rice and broccoli','Cook tofu, rice and broccoli, then combine.',350,20,NULL,NULL
+ UNION ALL SELECT 'Egg Rice Bowl','Boiled egg with rice and broccoli','Boil the egg, cook rice and steam broccoli, then combine.',410,18,NULL,NULL
+ UNION ALL SELECT 'Chicken Broccoli Plate','Chicken breast with extra broccoli','Prepare chicken and steam broccoli.',300,45,NULL,NULL
+ UNION ALL SELECT 'Banana Oatmeal','Oatmeal topped with banana','Cook oats in water and add sliced banana.',320,12,NULL,NULL
+) x WHERE NOT EXISTS (SELECT 1 FROM recipes r WHERE r.name=x.name AND r.source='ADMIN');
+
+-- Recipe ingredient links, quantities in grams. Names locate demo rows; no hard-coded IDs.
+INSERT INTO recipe_ingredients (recipe_id,food_id,quantity,unit)
+SELECT r.recipe_id,f.food_id,x.quantity,'g' FROM (
+ SELECT 'Chicken Rice Bowl' recipe_name,'White Rice, Cooked' food_name,150 quantity
+ UNION ALL SELECT 'Chicken Rice Bowl','Chicken Breast, Cooked',150
+ UNION ALL SELECT 'Chicken Rice Bowl','Broccoli, Cooked',100
+ UNION ALL SELECT 'Salmon Rice Bowl','White Rice, Cooked',150
+ UNION ALL SELECT 'Salmon Rice Bowl','Salmon, Cooked',150
+ UNION ALL SELECT 'Salmon Rice Bowl','Broccoli, Cooked',100
+ UNION ALL SELECT 'Mackerel Rice Bowl','White Rice, Cooked',150
+ UNION ALL SELECT 'Mackerel Rice Bowl','Mackerel, Cooked',150
+ UNION ALL SELECT 'Mackerel Rice Bowl','Broccoli, Cooked',100
+ UNION ALL SELECT 'Egg Rice Bowl','Egg, Boiled',120
+ UNION ALL SELECT 'Egg Rice Bowl','White Rice, Cooked',150
+ UNION ALL SELECT 'Egg Rice Bowl','Broccoli, Cooked',80
+ UNION ALL SELECT 'Chicken Broccoli Plate','Chicken Breast, Cooked',150
+ UNION ALL SELECT 'Chicken Broccoli Plate','Broccoli, Cooked',150
+ UNION ALL SELECT 'Tofu Broccoli Bowl','Tofu',150
+ UNION ALL SELECT 'Tofu Broccoli Bowl','White Rice, Cooked',100
+ UNION ALL SELECT 'Tofu Broccoli Bowl','Broccoli, Cooked',100
+ UNION ALL SELECT 'Banana Oatmeal','Rolled Oats',70
+ UNION ALL SELECT 'Banana Oatmeal','Banana',100
+) x JOIN recipes r ON r.name=x.recipe_name AND r.source='ADMIN'
+JOIN foods f ON f.name=x.food_name AND f.source='ADMIN'
+WHERE NOT EXISTS (SELECT 1 FROM recipe_ingredients ri WHERE ri.recipe_id=r.recipe_id AND ri.food_id=f.food_id);
+
+-- Recalculate totals from the 100 g food reference portions and gram quantities.
+-- For omega values, if ANY ingredient is unknown (NULL), recipe omega remains NULL
+-- (e.g. Egg Rice Bowl stays NULL because 'Egg, Boiled' is unknown).
+-- This is deliberately conservative: NULL is unknown, not zero.
+-- Re-run safe for the four ADMIN demo recipes, even if they were inserted previously.
+UPDATE recipes r
+JOIN (
+ SELECT ri.recipe_id,
+        ROUND(SUM(ri.quantity / f.default_serving_size * f.calories_kcal), 2) AS calculated_calories,
+        ROUND(SUM(ri.quantity / f.default_serving_size * f.protein_g), 3) AS calculated_protein,
+        CASE WHEN SUM(f.omega3_g IS NULL) > 0 THEN NULL
+             ELSE ROUND(SUM(ri.quantity / f.default_serving_size * f.omega3_g), 3) END AS calculated_omega3,
+        CASE WHEN SUM(f.omega6_g IS NULL) > 0 THEN NULL
+             ELSE ROUND(SUM(ri.quantity / f.default_serving_size * f.omega6_g), 3) END AS calculated_omega6
+ FROM recipe_ingredients ri
+ JOIN foods f ON f.food_id=ri.food_id
+ WHERE ri.unit='g' AND f.serving_unit='g'
+ GROUP BY ri.recipe_id
+) totals ON totals.recipe_id=r.recipe_id
+SET r.calories_kcal=totals.calculated_calories,
+    r.protein_g=totals.calculated_protein,
+    r.omega3_g=totals.calculated_omega3,
+    r.omega6_g=totals.calculated_omega6
+WHERE r.source='ADMIN' AND r.name IN
+ ('Chicken Rice Bowl','Salmon Rice Bowl','Mackerel Rice Bowl','Tofu Broccoli Bowl','Egg Rice Bowl','Chicken Broccoli Plate','Banana Oatmeal');
+
+-- Explicit allergen examples based on the named ingredients.
+-- Other allergens and cross-contact risks have NOT been verified.
+-- All demo recipes stay UNVERIFIED by default, including recipes with no mappings.
+INSERT INTO recipe_allergens (recipe_id,allergen_id)
+SELECT r.recipe_id,a.allergen_id FROM (
+ SELECT 'Salmon Rice Bowl' recipe_name,'Fish' allergen_name
+ UNION ALL SELECT 'Mackerel Rice Bowl','Fish'
+ UNION ALL SELECT 'Tofu Broccoli Bowl','Soy'
+ UNION ALL SELECT 'Egg Rice Bowl','Egg'
+) x JOIN recipes r ON r.name=x.recipe_name AND r.source='ADMIN'
+JOIN allergens a ON a.name=x.allergen_name
+WHERE NOT EXISTS (SELECT 1 FROM recipe_allergens ra WHERE ra.recipe_id=r.recipe_id AND ra.allergen_id=a.allergen_id);
+
+-- Dietary preference mappings (demo only). A row = recipe is known to suit the preference.
+-- No row = NOT known to suit it, so these recipes should not be shown to users with that preference.
+-- Pescatarian is listed explicitly for the vegetarian/vegan recipes too (no hierarchy in the schema).
+INSERT INTO recipe_dietary_preferences (recipe_id,preference_id)
+SELECT r.recipe_id,p.preference_id FROM (
+ SELECT 'Tofu Broccoli Bowl' recipe_name,'Vegan' preference_name
+ UNION ALL SELECT 'Tofu Broccoli Bowl','Vegetarian'
+ UNION ALL SELECT 'Tofu Broccoli Bowl','Pescatarian'
+ UNION ALL SELECT 'Banana Oatmeal','Vegan'
+ UNION ALL SELECT 'Banana Oatmeal','Vegetarian'
+ UNION ALL SELECT 'Banana Oatmeal','Pescatarian'
+ UNION ALL SELECT 'Egg Rice Bowl','Vegetarian'
+ UNION ALL SELECT 'Egg Rice Bowl','Pescatarian'
+ UNION ALL SELECT 'Salmon Rice Bowl','Pescatarian'
+ UNION ALL SELECT 'Mackerel Rice Bowl','Pescatarian'
+) x JOIN recipes r ON r.name=x.recipe_name AND r.source='ADMIN'
+JOIN dietary_preferences p ON p.name=x.preference_name
+WHERE NOT EXISTS (SELECT 1 FROM recipe_dietary_preferences rp WHERE rp.recipe_id=r.recipe_id AND rp.preference_id=p.preference_id);
+
+-- Explicitly keep the demo recipes unverified, including on repeat runs.
+UPDATE recipes SET allergen_review_status='UNVERIFIED'
+WHERE source='ADMIN' AND name IN
+ ('Chicken Rice Bowl','Salmon Rice Bowl','Mackerel Rice Bowl','Tofu Broccoli Bowl','Egg Rice Bowl','Chicken Broccoli Plate','Banana Oatmeal');
+
+COMMIT;
+SET SQL_SAFE_UPDATES = 1;
+
+-- Verification queries
+SELECT 'foods' AS table_name, COUNT(*) AS total_rows FROM foods
+UNION ALL SELECT 'recipes',COUNT(*) FROM recipes
+UNION ALL SELECT 'recipe_ingredients',COUNT(*) FROM recipe_ingredients
+UNION ALL SELECT 'allergens',COUNT(*) FROM allergens
+UNION ALL SELECT 'dietary_preferences',COUNT(*) FROM dietary_preferences
+UNION ALL SELECT 'recipe_allergens',COUNT(*) FROM recipe_allergens
+UNION ALL SELECT 'recipe_dietary_preferences',COUNT(*) FROM recipe_dietary_preferences;
+
+SELECT r.name AS recipe, f.name AS ingredient, ri.quantity, ri.unit
+FROM recipe_ingredients ri
+JOIN recipes r ON r.recipe_id=ri.recipe_id
+JOIN foods f ON f.food_id=ri.food_id
+ORDER BY r.name, f.name;
+
+-- Confirm calculated recipe nutrition and allergen review status.
+SELECT name, calories_kcal, protein_g, omega3_g, omega6_g,
+       allergen_review_status
+FROM recipes
+WHERE source='ADMIN'
+ORDER BY name;
+
+-- Display known mapped allergens; NULL means no recorded mapping, NOT safe.
+SELECT r.name AS recipe, r.allergen_review_status,
+       GROUP_CONCAT(a.name ORDER BY a.name SEPARATOR ', ') AS recorded_allergens
+FROM recipes r
+LEFT JOIN recipe_allergens ra ON ra.recipe_id=r.recipe_id
+LEFT JOIN allergens a ON a.allergen_id=ra.allergen_id
+WHERE r.source='ADMIN'
+GROUP BY r.recipe_id, r.name, r.allergen_review_status
+ORDER BY r.name;
+
+-- Display dietary preferences each recipe is known to suit.
+SELECT r.name AS recipe,
+       GROUP_CONCAT(p.name ORDER BY p.name SEPARATOR ', ') AS suits_preferences
+FROM recipes r
+LEFT JOIN recipe_dietary_preferences rp ON rp.recipe_id=r.recipe_id
+LEFT JOIN dietary_preferences p ON p.preference_id=rp.preference_id
+WHERE r.source='ADMIN'
+GROUP BY r.recipe_id, r.name
+ORDER BY r.name;
