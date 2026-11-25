@@ -6,7 +6,7 @@ Run flutter on chrome: flutter run -d chrome
 (download SDK if u are prompted)
 
 
--------------------------------------------------------------------------------------
+
 
 # how to login
 
@@ -20,7 +20,6 @@ Admin email: admin@test.com <br>
 Admin password: (any 4 or more chars) <br>
 
 
---------------------------------------------------------------------------------------------
 
 # New changes (version 2 after siyueh's inital push):
 
@@ -32,7 +31,6 @@ Admin password: (any 4 or more chars) <br>
 -Added new user screens: diary, food search, goals, history, log food, manual entry, recipes, recipe edit and reminders<br>
 -Changed /screens/app_user folder name to user<br>
 
----------------------------------------------------------------------------------------------
 
 # TODO
 
