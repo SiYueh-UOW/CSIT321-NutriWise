@@ -330,6 +330,35 @@ LOCK TABLES `recipe_allergens` WRITE;
 UNLOCK TABLES;
 
 --
+-- Table structure for table `recipe_dietary_preferences`
+-- Records which dietary preferences a recipe is known to suit (demo/prototype).
+-- No row means "not known to suit" - the recommender should only show a recipe
+-- to a user with a preference if a matching row exists.
+--
+
+DROP TABLE IF EXISTS `recipe_dietary_preferences`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `recipe_dietary_preferences` (
+  `recipe_id` bigint unsigned NOT NULL,
+  `preference_id` int unsigned NOT NULL,
+  PRIMARY KEY (`recipe_id`,`preference_id`),
+  KEY `fk_recipe_pref_preference` (`preference_id`),
+  CONSTRAINT `fk_recipe_pref_preference` FOREIGN KEY (`preference_id`) REFERENCES `dietary_preferences` (`preference_id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_recipe_pref_recipe` FOREIGN KEY (`recipe_id`) REFERENCES `recipes` (`recipe_id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Dumping data for table `recipe_dietary_preferences`
+--
+
+LOCK TABLES `recipe_dietary_preferences` WRITE;
+/*!40000 ALTER TABLE `recipe_dietary_preferences` DISABLE KEYS */;
+/*!40000 ALTER TABLE `recipe_dietary_preferences` ENABLE KEYS */;
+UNLOCK TABLES;
+
+--
 -- Table structure for table `recipe_ingredients`
 --
 
