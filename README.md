@@ -1,7 +1,5 @@
 # how to run
 
--------------------------------------------------------------------------------------
-
 change directory to frontend: cd frontend
 
 Run flutter on chrome: flutter run -d chrome
@@ -12,7 +10,6 @@ Run flutter on chrome: flutter run -d chrome
 
 # how to login
 
----------------------------------------------------------------------------------------------
 Role based logins:
 App user email: alex@test.com<br>
 
@@ -25,9 +22,9 @@ Admin password: (any 4 or more chars) <br>
 
 --------------------------------------------------------------------------------------------
 
-New changes (version 2 after siyueh's inital push):
+# New changes (version 2 after siyueh's inital push):
 
---------------------------------------------------------------------------------------------
+
 
 -Added auth folder: app_router.dart, auth_state.dart<br>
 -Added state folder: app_state.dart<br>
@@ -37,10 +34,9 @@ New changes (version 2 after siyueh's inital push):
 
 ---------------------------------------------------------------------------------------------
 
-
 # TODO
 
----------------------------------------------------------------------------------------------
+
 
 Frontend done (havent done testing)
 Backend still not done
