@@ -1,45 +1,118 @@
+
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
+
 import 'app_role.dart';
 
 class AuthException implements Exception {
   final String message;
+
   AuthException(this.message);
+
   @override
   String toString() => message;
 }
 
-/// Who is logged in and what role they have. The router reads this to decide
-/// which screens are allowed (see app_router.dart).
+/// Manages the logged-in user and communicates with FastAPI.
 class AuthState extends ChangeNotifier {
   AppRole? role;
   String? email;
+  String? accessToken;
 
-  bool get isLoggedIn => role != null;
+  // FastAPI running locally on your computer.
+  // This URL is for testing Flutter in Chrome.
+  static const String baseUrl = 'http://127.0.0.1:8000';
+
+  bool get isLoggedIn => role != null && accessToken != null;
 
   /// Where each role lands after login.
-  String get homeRoute => role == AppRole.admin ? '/admin-home' : '/dashboard';
+  String get homeRoute =>
+      role == AppRole.admin ? '/admin-home' : '/dashboard';
 
+  /// Authenticate using the real NutriWise backend.
   Future<void> login(String email, String password) async {
-    // TODO (FastAPI): replace this mock with
-    //   POST /auth/login {email, password} -> {access_token, user:{role,...}}
-    // then set `role` from the server's response. The role must come from the
-    // server, never from anything typed in the app.
-    await Future.delayed(const Duration(milliseconds: 400));
+    http.Response response;
 
-    // TEMPORARY MOCK so you can test both roles without a backend:
-    //  - password must be at least 4 characters
-    //  - an email containing "admin" logs in as admin, anything else as user
-    if (password.length < 4) {
-      throw AuthException('Invalid email or password');
+    try {
+      response = await http
+          .post(
+            Uri.parse('$baseUrl/auth/login'),
+            headers: {
+              'Content-Type': 'application/json',
+            },
+            body: jsonEncode({
+              'email': email.trim(),
+              'password': password,
+            }),
+          )
+          .timeout(const Duration(seconds: 10));
+    } catch (e) {
+      throw AuthException(
+        'Cannot connect to NutriWise server. '
+        'Please check that FastAPI is running.',
+      );
     }
-    this.email = email;
-    role = email.toLowerCase().contains('admin') ? AppRole.admin : AppRole.user;
+
+    Map<String, dynamic> data;
+
+    try {
+      data = jsonDecode(response.body) as Map<String, dynamic>;
+    } catch (e) {
+      throw AuthException(
+        'The server returned an unexpected response.',
+      );
+    }
+
+    if (response.statusCode != 200) {
+      final detail = data['detail'];
+
+      throw AuthException(
+        detail is String
+            ? detail
+            : 'Login failed. Please check your credentials.',
+      );
+    }
+
+    final token = data['access_token'];
+    final user = data['user'];
+
+    if (token is! String ||
+        token.isEmpty ||
+        user is! Map<String, dynamic>) {
+      throw AuthException(
+        'Invalid authentication response from the server.',
+      );
+    }
+
+    final userRole = user['role'];
+    final userEmail = user['email'];
+
+    if (userRole != 'admin' && userRole != 'user') {
+      throw AuthException(
+        'Invalid user role returned by the server.',
+      );
+    }
+
+    // Store the authenticated session in memory.
+    accessToken = token;
+    this.email = userEmail is String ? userEmail : email.trim();
+
+    // Role comes from FastAPI, never from the typed email.
+    role = userRole == 'admin'
+        ? AppRole.admin
+        : AppRole.user;
+
     notifyListeners();
   }
 
+  /// Clears the local authenticated session.
   void logout() {
     role = null;
     email = null;
+    accessToken = null;
+
     notifyListeners();
   }
 }

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../theme.dart';
 import 'auth_state.dart';
+import '../services/food_service.dart';
 
 /// Login — the one screen shared by App Users and System Admins.
 class LoginScreen extends StatefulWidget {
@@ -43,6 +44,13 @@ class _LoginScreenState extends State<LoginScreen> {
       final auth = context.read<AuthState>();
 
       await auth.login(email, password);
+      try {
+        final foods = await FoodService().getFoods(auth.accessToken!);
+
+        debugPrint('>>> FOODS LOADED FROM MYSQL: ${foods.length} <<<');
+      } catch (e) {
+        debugPrint('>>> FOOD API ERROR: $e <<<');
+      }
 
       debugPrint('>>> LOGIN SUCCESS <<<');
       debugPrint('>>> USER ROLE: ${auth.role} <<<');

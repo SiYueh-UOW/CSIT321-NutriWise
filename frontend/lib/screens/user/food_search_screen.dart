@@ -2,6 +2,9 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../auth/auth_state.dart';
+import '../../models/food.dart';
+import '../../services/food_service.dart';
 import '../../state/app_state.dart';
 import '../../theme.dart';
 import '../../widgets/user_bottom_nav.dart';
@@ -22,6 +25,64 @@ class _FoodSearchScreenState extends State<FoodSearchScreen> {
   String _query = '';
   bool _favOnly = false;
 
+  bool _loading = true;
+  String? _loadError;
+  List<Food> _databaseFoods = [];
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _loadFoods());
+  }
+
+  Future<void> _loadFoods() async {
+    final token = context.read<AuthState>().accessToken;
+    if (token == null) {
+      setState(() {
+        _loading = false;
+        _loadError = 'Please log in to search foods.';
+      });
+      return;
+    }
+
+    try {
+      final raw = await FoodService().getFoods(token);
+      final foods = <Food>[];
+      for (final item in raw) {
+        // This version of the UI logs grams, not portions or millilitres.
+        if (item['serving_unit'] != 'g') continue;
+        final size = (item['default_serving_size'] as num).toDouble();
+        if (size <= 0) continue;
+        final factor = 100 / size;
+        foods.add(Food(
+          id: item['id'].toString(),
+          name: item['name'] as String,
+          kcal: (item['calories_kcal'] as num).toDouble() * factor,
+          protein: (item['protein_g'] as num).toDouble() * factor,
+          // TODO: model nullable omega values; unknown is not actually zero.
+          omega3: ((item['omega3_g'] as num?)?.toDouble() ?? 0) * factor,
+          omega6: ((item['omega6_g'] as num?)?.toDouble() ?? 0) * factor,
+          allergens: ((item['allergens'] as List<dynamic>?) ?? [])
+              .map((a) => a.toString())
+              .toSet(),
+        ));
+      }
+      if (!mounted) return;
+      setState(() {
+        _databaseFoods = foods;
+        _loading = false;
+        _loadError = null;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _loadError = 'Could not load foods from the server.';
+      });
+      debugPrint('Food search API error: $e');
+    }
+  }
+
   @override
   void dispose() {
     _controller.dispose();
@@ -32,10 +93,13 @@ class _FoodSearchScreenState extends State<FoodSearchScreen> {
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
 
-    final results = state.searchFoods(
-      _query,
-      favouritesOnly: _favOnly,
-    );
+    final query = _query.trim().toLowerCase();
+    final results = _databaseFoods.where((food) {
+      if (_favOnly && !state.favouriteFoodIds.contains(food.id)) {
+        return false;
+      }
+      return query.isEmpty || food.name.toLowerCase().contains(query);
+    }).toList();
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -153,7 +217,26 @@ class _FoodSearchScreenState extends State<FoodSearchScreen> {
 
             // FOOD RESULTS
             Expanded(
-              child: results.isEmpty
+              child: _loading
+                  ? const Center(child: CircularProgressIndicator())
+                  : _loadError != null
+                      ? Center(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(_loadError!),
+                              const SizedBox(height: 8),
+                              TextButton(
+                                onPressed: () {
+                                  setState(() => _loading = true);
+                                  _loadFoods();
+                                },
+                                child: const Text('Retry'),
+                              ),
+                            ],
+                          ),
+                        )
+                  : results.isEmpty
                   ? Center(
                       child: Padding(
                         padding: const EdgeInsets.all(24),
