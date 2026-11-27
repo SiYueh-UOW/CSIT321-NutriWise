@@ -1,236 +1,333 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../../widgets/app_widgets.dart';
-import '../../theme.dart';
-import '../../models/food.dart';
+import '../../auth/auth_state.dart';
+import '../../services/food_log_service.dart';
+import '../../services/nutrition_service.dart';
+import '../../services/water_service.dart';
 import '../../state/app_state.dart';
+import '../../theme.dart';
+import '../../widgets/app_widgets.dart';
 import '../../widgets/user_bottom_nav.dart';
 
-/// NutriWise user dashboard.
-/// Keeps the existing AppState calculations and navigation so the visual
-/// redesign does not change food logging, goals, hydration or nutrient logic.
-
-
-
-
-
-class DashboardScreen extends StatelessWidget {
+/// User dashboard. Real nutrition, goals and water data come from FastAPI.
+/// Recipe suggestions and meal reminders still use the sample AppState.
+class DashboardScreen extends StatefulWidget {
   const DashboardScreen({super.key});
+
+  @override
+  State<DashboardScreen> createState() => _DashboardScreenState();
+}
+
+class _DashboardScreenState extends State<DashboardScreen> {
+  DailyNutritionSummary? _summary;
+  List<ApiFoodLog> _logs = [];
+  bool _loading = true;
+  bool _waterBusy = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _loadDashboard());
+  }
+
+  Future<void> _loadDashboard({bool showLoading = true}) async {
+    if (!mounted) return;
+    if (showLoading) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
+
+    final token = context.read<AuthState>().accessToken;
+    if (token == null || token.isEmpty) {
+      setState(() {
+        _loading = false;
+        _error = 'Please log in again to load your dashboard.';
+      });
+      return;
+    }
+
+    try {
+      // The server calculates nutrients from persistent MySQL food logs.
+      final summary = await NutritionService().getTodaySummary(token);
+      final logs = await FoodLogService().getFoodLogs(token);
+      if (!mounted) return;
+      setState(() {
+        _summary = summary;
+        _logs = logs;
+        _error = null;
+        _loading = false;
+      });
+      debugPrint('>>> MYSQL DASHBOARD: ${summary.caloriesKcal} kcal, '
+          '${summary.proteinG} g protein, ${logs.length} entries <<<');
+    } catch (e) {
+      debugPrint('>>> DASHBOARD API ERROR: $e <<<');
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = 'Could not load the nutrition dashboard. Check FastAPI.';
+      });
+    }
+  }
+
+  Future<void> _addWater(int amountMl) async {
+    if (_waterBusy) return;
+    final token = context.read<AuthState>().accessToken;
+    if (token == null || token.isEmpty) return;
+    setState(() => _waterBusy = true);
+    try {
+      await WaterService().addWater(accessToken: token, amountMl: amountMl);
+      if (mounted) await _loadDashboard(showLoading: false);
+    } catch (e) {
+      debugPrint('>>> WATER SAVE ERROR: $e <<<');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not save water intake.')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _waterBusy = false);
+    }
+  }
+
+  Future<void> _resetWater() async {
+    if (_waterBusy) return;
+    final token = context.read<AuthState>().accessToken;
+    if (token == null || token.isEmpty) return;
+    setState(() => _waterBusy = true);
+    try {
+      await WaterService().resetTodayWater(token);
+      if (mounted) await _loadDashboard(showLoading: false);
+    } catch (e) {
+      debugPrint('>>> WATER RESET ERROR: $e <<<');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not reset water intake.')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _waterBusy = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
+    final auth = context.watch<AuthState>();
+    final summary = _summary;
 
-    final isOverGoal = state.remainingKcal < 0;
+    final rawName = auth.email?.split('@').first.split('.').first ?? '';
+    final firstName = rawName.trim().isEmpty ? 'there' : rawName;
+    final today = summary?.day ?? DateTime.now();
 
-    final calorieProgress = state.goals.calories <= 0
-        ? 0.0
-        : (state.totalKcal / state.goals.calories)
-            .clamp(0.0, 1.0)
-            .toDouble();
-
-    final firstName = state.profile.name.trim().isEmpty
-        ? 'there'
-        : state.profile.name.trim().split(' ').first;
-
-    final today = DateTime.now();
+    // These two features have not yet been linked to the backend.
     final recommendations = state.recommendations();
     final reminders = state.missedMealReminders();
-
-    final mealCount =
-        state.todayLogs.map((log) => log.meal).toSet().length;
 
     return Scaffold(
       backgroundColor: AppColors.background,
       body: SafeArea(
         child: Column(
           children: [
-            // HEADER
             Padding(
               padding: const EdgeInsets.fromLTRB(24, 22, 24, 14),
-              child: _DashboardHeader(
-                firstName: firstName,
-                date: today,
-              ),
+              child: _DashboardHeader(firstName: firstName, date: today),
             ),
-
-            // SCROLLABLE DASHBOARD
             Expanded(
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(24, 4, 24, 24),
-                children: [
-                  _CalorieCard(
-                    consumed: state.totalKcal,
-                    goal: state.goals.calories,
-                    remaining: state.remainingKcal,
-                    progress: calorieProgress,
-                    isOverGoal: isOverGoal,
-                  ),
-
-                  const SizedBox(height: 12),
-
-                  _DailyLogSummary(
-                    itemCount: state.todayLogs.length,
-                    mealCount: mealCount,
-                    onTap: () {
-                      Navigator.pushNamed(context, '/diary');
-                    },
-                  ),
-
-                  const SizedBox(height: 20),
-
-                  const _SectionHeading(title: 'NUTRITION PROGRESS'),
-
-                  const SizedBox(height: 12),
-
-                  _NutritionProgressCard(
-                    icon: Icons.fitness_center,
-                    iconColor: AppColors.greenDark,
-                    title: 'Protein',
-                    value: state.totalProtein,
-                    goal: state.goals.proteinG.toDouble(),
-                    unit: 'g',
-                  ),
-
-                  const SizedBox(height: 10),
-
-                  _OmegaCard(
-                    title: 'Omega-3',
-                    subtitle: 'Daily intake',
-                    total: state.totalOmega3,
-                    sources: state.topContributors((log) => log.omega3),
-                    icon: Icons.water_drop_outlined,
-                    tint: const Color(0xFFEAF1E9),
-                  ),
-
-                  const SizedBox(height: 10),
-
-                  _OmegaCard(
-                    title: 'Omega-6',
-                    subtitle: 'Daily intake',
-                    total: state.totalOmega6,
-                    sources: state.topContributors((log) => log.omega6),
-                    icon: Icons.spa_outlined,
-                    tint: const Color(0xFFF1EEE5),
-                  ),
-
-                  const SizedBox(height: 22),
-
-                  const _SectionHeading(title: 'QUICK ACTIONS'),
-
-                  const SizedBox(height: 10),
-
-                  _quickAction(
-                    context,
-                    '+ Log food',
-                    '/food-search',
-                    filled: true,
-                  ),
-
-                  const SizedBox(height: 10),
-
-                  _quickAction(
-                    context,
-                    'Explore recipes',
-                    '/recipes',
-                    filled: false,
-                  ),
-
-                  const SizedBox(height: 22),
-
-                  const _SectionHeading(title: 'WATER INTAKE'),
-
-                  const SizedBox(height: 10),
-
-                  _WaterCard(
-                    consumed: state.waterMl,
-                    goal: state.goals.waterMl,
-                    onAdd: state.addWater,
-                    onReset: state.resetWater,
-                  ),
-
-                  const SizedBox(height: 22),
-
-                  const _SectionHeading(title: 'MEAL RECOMMENDATIONS'),
-
-                  const SizedBox(height: 10),
-
-                  _RecommendationTile(
-                    onTap: () {
-                      Navigator.pushNamed(context, '/recipes');
-                    },
-                  ),
-
-                  if (recommendations.isNotEmpty) ...[
-                    const SizedBox(height: 12),
-                    ...recommendations.take(2).map(
-                      (recommendation) => Padding(
-                        padding: const EdgeInsets.only(bottom: 10),
-                        child: AppCard(
-                          padding: const EdgeInsets.all(14),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                recommendation.recipe.name,
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 14,
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                '${recommendation.recipe.kcal.round()} kcal per serving',
-                                style: const TextStyle(
-                                  color: AppColors.textSecondary,
-                                  fontSize: 11,
-                                ),
-                              ),
-                              if (recommendation.reasons.isNotEmpty) ...[
-                                const SizedBox(height: 8),
-                                Text(
-                                  recommendation.reasons.first,
-                                  style: const TextStyle(
-                                    color: AppColors.textSecondary,
-                                    fontSize: 11,
-                                  ),
+              child: _loading && summary == null
+                  ? const Center(child: CircularProgressIndicator())
+                  : _error != null
+                      ? Center(
+                          child: Padding(
+                            padding: const EdgeInsets.all(24),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(Icons.error_outline, size: 40,
+                                    color: AppColors.greenDark),
+                                const SizedBox(height: 12),
+                                Text(_error!, textAlign: TextAlign.center),
+                                const SizedBox(height: 12),
+                                TextButton(
+                                  onPressed: _loadDashboard,
+                                  child: const Text('Retry'),
                                 ),
                               ],
-                            ],
+                            ),
                           ),
-                        ),
-                      ),
-                    ),
-                  ] else ...[
-                    const SizedBox(height: 10),
-                    const Text(
-                      'No suitable meal recommendations right now. '
-                      'Try logging more food or reviewing your daily goal.',
-                      style: TextStyle(
-                        color: AppColors.textSecondary,
-                        fontSize: 12,
-                      ),
-                    ),
-                  ],
-
-                  if (reminders.isNotEmpty) ...[
-                    const SizedBox(height: 12),
-                    _ReminderBanner(
-                      message: reminders.first,
-                      onTap: () {
-                        Navigator.pushNamed(context, '/food-search');
-                      },
-                    ),
-                  ],
-                ],
-              ),
+                        )
+                      : summary == null
+                          ? const Center(child: Text('No nutrition data available.'))
+                          : _buildDashboard(
+                              context,
+                              summary,
+                              recommendations,
+                              reminders,
+                            ),
             ),
-
-            // BOTTOM NAVIGATION - SAME STRUCTURE AS ADMIN
             const UserBottomNav(currentIndex: 0),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildDashboard(
+    BuildContext context,
+    DailyNutritionSummary summary,
+    List<Recommendation> recommendations,
+    List<String> reminders,
+  ) {
+    final remaining = summary.goals.calories - summary.caloriesKcal;
+    final calorieProgress = summary.goals.calories <= 0
+        ? 0.0
+        : (summary.caloriesKcal / summary.goals.calories)
+            .clamp(0.0, 1.0).toDouble();
+    final mealCount = _logs.map((log) => log.mealType).toSet().length;
+
+    return RefreshIndicator(
+      onRefresh: () => _loadDashboard(showLoading: false),
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(24, 4, 24, 24),
+        children: [
+          _CalorieCard(
+            consumed: summary.caloriesKcal,
+            goal: summary.goals.calories,
+            remaining: remaining,
+            progress: calorieProgress,
+            isOverGoal: remaining < 0,
+          ),
+          const SizedBox(height: 12),
+          _DailyLogSummary(
+            itemCount: _logs.length,
+            mealCount: mealCount,
+            onTap: () async {
+              await Navigator.pushNamed(context, '/diary');
+              if (mounted) await _loadDashboard(showLoading: false);
+            },
+          ),
+          const SizedBox(height: 20),
+          const _SectionHeading(title: 'NUTRITION PROGRESS'),
+          const SizedBox(height: 12),
+          _NutritionProgressCard(
+            icon: Icons.fitness_center,
+            iconColor: AppColors.greenDark,
+            title: 'Protein',
+            value: summary.proteinG,
+            goal: summary.goals.proteinG.toDouble(),
+            unit: 'g',
+          ),
+          const SizedBox(height: 10),
+          _OmegaCard(
+            title: 'Omega-3',
+            subtitle: 'Daily intake',
+            total: summary.omega3G,
+            sources: summary.omega3Sources,
+            icon: Icons.water_drop_outlined,
+            tint: const Color(0xFFEAF1E9),
+          ),
+          const SizedBox(height: 10),
+          _OmegaCard(
+            title: 'Omega-6',
+            subtitle: 'Daily intake',
+            total: summary.omega6G,
+            sources: summary.omega6Sources,
+            icon: Icons.spa_outlined,
+            tint: const Color(0xFFF1EEE5),
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            'Nutrient totals use available food records; missing omega data '
+            'may be reported as zero by the current backend.',
+            style: TextStyle(color: AppColors.textMuted, fontSize: 11),
+          ),
+          const SizedBox(height: 22),
+          const _SectionHeading(title: 'QUICK ACTIONS'),
+          const SizedBox(height: 10),
+          _quickAction(context, '+ Log food', '/food-search', filled: true),
+          const SizedBox(height: 10),
+          _quickAction(context, 'Explore recipes', '/recipes', filled: false),
+          const SizedBox(height: 22),
+          const _SectionHeading(title: 'WATER INTAKE'),
+          const SizedBox(height: 10),
+          _WaterCard(
+            consumed: summary.waterMl,
+            goal: summary.goals.waterMl,
+            onAdd: _addWater,
+            onReset: _waterBusy ? null : _resetWater,
+          ),
+          if (_waterBusy) const Padding(
+            padding: EdgeInsets.only(top: 6),
+            child: LinearProgressIndicator(),
+          ),
+          const SizedBox(height: 22),
+          const _SectionHeading(title: 'MEAL RECOMMENDATIONS (DEMO)'),
+          const SizedBox(height: 6),
+          const Text(
+            'Suggestions below still use sample data, not your MySQL diary.',
+            style: TextStyle(color: AppColors.textMuted, fontSize: 11),
+          ),
+          const SizedBox(height: 10),
+          _RecommendationTile(onTap: () => Navigator.pushNamed(context, '/recipes')),
+          if (recommendations.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            ...recommendations.take(2).map(
+              (recommendation) => Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: AppCard(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        recommendation.recipe.name,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w700, fontSize: 14,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        '${recommendation.recipe.kcal.round()} kcal per serving',
+                        style: const TextStyle(
+                          color: AppColors.textSecondary, fontSize: 11,
+                        ),
+                      ),
+                      if (recommendation.reasons.isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        Text(
+                          recommendation.reasons.first,
+                          style: const TextStyle(
+                            color: AppColors.textSecondary, fontSize: 11,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ] else ...[
+            const SizedBox(height: 10),
+            const Text(
+              'No suitable meal recommendations right now. '
+              'Try logging more food or reviewing your daily goal.',
+              style: TextStyle(
+                color: AppColors.textSecondary, fontSize: 12,
+              ),
+            ),
+          ],
+          if (reminders.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            _ReminderBanner(
+              message: reminders.first,
+              onTap: () => Navigator.pushNamed(context, '/food-search'),
+            ),
+          ],
+        ],
       ),
     );
   }
@@ -242,18 +339,16 @@ class DashboardScreen extends StatelessWidget {
     required bool filled,
   }) {
     return InkWell(
-      onTap: () => Navigator.pushNamed(context, route),
+      onTap: () async {
+        await Navigator.pushNamed(context, route);
+        if (mounted) await _loadDashboard(showLoading: false);
+      },
       borderRadius: BorderRadius.circular(12),
       child: Container(
-        padding: const EdgeInsets.symmetric(
-          horizontal: 16,
-          vertical: 14,
-        ),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         decoration: BoxDecoration(
           color: filled ? AppColors.green : Colors.white,
-          border: filled
-              ? null
-              : Border.all(color: AppColors.cardBorder),
+          border: filled ? null : Border.all(color: AppColors.cardBorder),
           borderRadius: BorderRadius.circular(12),
         ),
         child: Row(
@@ -264,17 +359,13 @@ class DashboardScreen extends StatelessWidget {
               style: TextStyle(
                 fontSize: 13,
                 fontWeight: FontWeight.w600,
-                color: filled
-                    ? Colors.white
-                    : AppColors.textPrimary,
+                color: filled ? Colors.white : AppColors.textPrimary,
               ),
             ),
             Icon(
               Icons.arrow_forward,
               size: 16,
-              color: filled
-                  ? Colors.white
-                  : AppColors.textPrimary,
+              color: filled ? Colors.white : AppColors.textPrimary,
             ),
           ],
         ),
@@ -282,303 +373,6 @@ class DashboardScreen extends StatelessWidget {
     );
   }
 }
-
-
-
-
-// class DashboardScreen extends StatelessWidget {
-//   const DashboardScreen({super.key});
-
-//   @override
-//   Widget build(BuildContext context) {
-//     debugPrint('>>> NEW DASHBOARD FILE IS RUNNING <<<');
-//     final state = context.watch<AppState>();
-
-//     final isOverGoal = state.remainingKcal < 0;
-
-//     final calorieProgress = state.goals.calories <= 0
-//         ? 0.0
-//         : (state.totalKcal / state.goals.calories)
-//             .clamp(0.0, 1.0)
-//             .toDouble();
-
-//     final firstName = state.profile.name.trim().isEmpty
-//         ? 'there'
-//         : state.profile.name.trim().split(' ').first;
-
-//     final today = DateTime.now();
-
-//     final recommendations = state.recommendations();
-//     final reminders = state.missedMealReminders();
-
-//     final mealCount =
-//         state.todayLogs.map((log) => log.meal).toSet().length;
-
-//     return Scaffold(
-//       backgroundColor: Colors.red,
-//       body: SafeArea(
-//         child: Column(
-//           children: [
-//             // HEADER
-//             Padding(
-//               padding: const EdgeInsets.fromLTRB(24, 22, 24, 14),
-//               child: _DashboardHeader(
-//                 firstName: firstName,
-//                 date: today,
-//               ),
-//             ),
-
-//             // SCROLLABLE DASHBOARD CONTENT
-//             Expanded(
-//               child: ListView(
-//                 padding: const EdgeInsets.fromLTRB(24, 4, 24, 24),
-//                 children: [
-//                   // DAILY CALORIES
-//                   _CalorieCard(
-//                     consumed: state.totalKcal,
-//                     goal: state.goals.calories,
-//                     remaining: state.remainingKcal,
-//                     progress: calorieProgress,
-//                     isOverGoal: isOverGoal,
-//                   ),
-
-//                   const SizedBox(height: 22),
-
-//                   // DAILY LOG SUMMARY
-//                   _DailyLogSummary(
-//                     itemCount: state.todayLogs.length,
-//                     mealCount: mealCount,
-//                     onTap: () {
-//                       Navigator.pushNamed(context, '/diary');
-//                     },
-//                   ),
-
-//                   const SizedBox(height: 20),
-
-//                   // NUTRITION PROGRESS
-//                   const _SectionHeading(
-//                     title: 'NUTRITION PROGRESS',
-//                   ),
-
-//                   const SizedBox(height: 12),
-
-//                   _NutritionProgressCard(
-//                     icon: Icons.fitness_center,
-//                     iconColor: AppColors.greenDark,
-//                     title: 'Protein',
-//                     value: state.totalProtein,
-//                     goal: state.goals.proteinG.toDouble(),
-//                     unit: 'g',
-//                   ),
-
-//                   const SizedBox(height: 10),
-
-//                   // OMEGA-3
-//                   _OmegaCard(
-//                     title: 'Omega-3',
-//                     subtitle: 'Daily intake',
-//                     total: state.totalOmega3,
-//                     sources: state.topContributors(
-//                       (log) => log.omega3,
-//                     ),
-//                     icon: Icons.water_drop_outlined,
-//                     tint: const Color(0xFFEAF1E9),
-//                   ),
-
-//                   const SizedBox(height: 10),
-
-//                   // OMEGA-6
-//                   _OmegaCard(
-//                     title: 'Omega-6',
-//                     subtitle: 'Daily intake',
-//                     total: state.totalOmega6,
-//                     sources: state.topContributors(
-//                       (log) => log.omega6,
-//                     ),
-//                     icon: Icons.spa_outlined,
-//                     tint: const Color(0xFFF1EEE5),
-//                   ),
-
-//                   const SizedBox(height: 22),
-
-//                   // QUICK ACTIONS
-//                   const _SectionHeading(
-//                     title: 'QUICK ACTIONS',
-//                   ),
-
-//                   const SizedBox(height: 10),
-
-//                   _quickAction(
-//                     context,
-//                     '+ Log food',
-//                     '/food-search',
-//                     filled: true,
-//                   ),
-
-//                   const SizedBox(height: 10),
-
-//                   _quickAction(
-//                     context,
-//                     'Explore recipes',
-//                     '/recipes',
-//                     filled: false,
-//                   ),
-
-//                   const SizedBox(height: 22),
-
-//                   // WATER INTAKE
-//                   const _SectionHeading(
-//                     title: 'WATER INTAKE',
-//                   ),
-
-//                   const SizedBox(height: 10),
-
-//                   _WaterCard(
-//                     consumed: state.waterMl,
-//                     goal: state.goals.waterMl,
-//                     onAdd: state.addWater,
-//                     onReset: state.resetWater,
-//                   ),
-
-//                   const SizedBox(height: 22),
-
-//                   // MEAL RECOMMENDATIONS
-//                   const _SectionHeading(
-//                     title: 'MEAL RECOMMENDATIONS',
-//                   ),
-
-//                   const SizedBox(height: 10),
-
-//                   _RecommendationTile(
-//                     onTap: () {
-//                       Navigator.pushNamed(context, '/recipes');
-//                     },
-//                   ),
-
-//                   if (recommendations.isNotEmpty) ...[
-//                     const SizedBox(height: 12),
-//                     ...recommendations.take(2).map(
-//                       (recommendation) => Padding(
-//                         padding: const EdgeInsets.only(bottom: 10),
-//                         child: AppCard(
-//                           padding: const EdgeInsets.all(14),
-//                           child: Column(
-//                             crossAxisAlignment: CrossAxisAlignment.start,
-//                             children: [
-//                               Text(
-//                                 recommendation.recipe.name,
-//                                 style: const TextStyle(
-//                                   fontWeight: FontWeight.w700,
-//                                   fontSize: 14,
-//                                 ),
-//                               ),
-//                               const SizedBox(height: 4),
-//                               Text(
-//                                 '${recommendation.recipe.kcal.round()} kcal per serving',
-//                                 style: const TextStyle(
-//                                   color: AppColors.textSecondary,
-//                                   fontSize: 11,
-//                                 ),
-//                               ),
-//                               if (recommendation.reasons.isNotEmpty) ...[
-//                                 const SizedBox(height: 8),
-//                                 Text(
-//                                   recommendation.reasons.first,
-//                                   style: const TextStyle(
-//                                     color: AppColors.textSecondary,
-//                                     fontSize: 11,
-//                                   ),
-//                                 ),
-//                               ],
-//                             ],
-//                           ),
-//                         ),
-//                       ),
-//                     ),
-//                   ] else ...[
-//                     const SizedBox(height: 10),
-//                     const Text(
-//                       'No suitable meal recommendations right now. '
-//                       'Try logging more food or reviewing your daily goal.',
-//                       style: TextStyle(
-//                         color: AppColors.textSecondary,
-//                         fontSize: 12,
-//                       ),
-//                     ),
-//                   ],
-
-//                   // MEAL REMINDERS
-//                   if (reminders.isNotEmpty) ...[
-//                     const SizedBox(height: 12),
-//                     _ReminderBanner(
-//                       message: reminders.first,
-//                       onTap: () {
-//                         Navigator.pushNamed(context, '/food-search');
-//                       },
-//                     ),
-//                   ],
-//                 ],
-//               ),
-//             ),
-//           ],
-//         ),
-//       ),
-
-//       // FIXED BOTTOM NAVIGATION
-//       bottomNavigationBar: const UserBottomNav(
-//         currentIndex: 0,
-//       ),
-//     );
-//   }
-
-//   Widget _quickAction(
-//     BuildContext context,
-//     String label,
-//     String route, {
-//     required bool filled,
-//   }) {
-//     return InkWell(
-//       onTap: () => Navigator.pushNamed(context, route),
-//       borderRadius: BorderRadius.circular(12),
-//       child: Container(
-//         padding: const EdgeInsets.symmetric(
-//           horizontal: 16,
-//           vertical: 14,
-//         ),
-//         decoration: BoxDecoration(
-//           color: filled ? AppColors.green : Colors.white,
-//           border: filled
-//               ? null
-//               : Border.all(color: AppColors.cardBorder),
-//           borderRadius: BorderRadius.circular(12),
-//         ),
-//         child: Row(
-//           mainAxisAlignment: MainAxisAlignment.spaceBetween,
-//           children: [
-//             Text(
-//               label,
-//               style: TextStyle(
-//                 fontSize: 13,
-//                 fontWeight: FontWeight.w600,
-//                 color: filled
-//                     ? Colors.white
-//                     : AppColors.textPrimary,
-//               ),
-//             ),
-//             Icon(
-//               Icons.arrow_forward,
-//               size: 16,
-//               color: filled
-//                   ? Colors.white
-//                   : AppColors.textPrimary,
-//             ),
-//           ],
-//         ),
-//       ),
-//     );
-//   }
-// }
-
 
 class _DashboardHeader extends StatelessWidget {
   final String firstName;
