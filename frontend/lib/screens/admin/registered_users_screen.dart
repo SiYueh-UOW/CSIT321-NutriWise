@@ -1,25 +1,104 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../../auth/auth_state.dart';
+import '../../services/admin_registered_users_service.dart';
 import '../../theme.dart';
-import '../../models/app_models.dart';
 import '../../widgets/admin_bottom_nav.dart';
 
-/// US#15 — View registered users, to monitor accounts within the app.
-/// Read-only overview, independent of individual profile/account edits.
-class RegisteredUsersScreen extends StatelessWidget {
+/// US#15 — Read-only registered user overview, backed by FastAPI and MySQL.
+/// This screen intentionally does not claim to know last-active dates, since
+/// the backend currently has no reliable user last-seen field.
+class RegisteredUsersScreen extends StatefulWidget {
   const RegisteredUsersScreen({super.key});
 
-  // TODO: replace with the real registered-users list + stats from the
-  // backend (e.g. GET /admin/registered-users).
-  static const int _total = 1284;
-  static const int _newThisWeek = 32;
-  static const int _inactive = 118;
+  @override
+  State<RegisteredUsersScreen> createState() => _RegisteredUsersScreenState();
+}
 
-  static const List<RegisteredUser> _users = [
-    RegisteredUser(id: 'u1', name: 'Mei Ling Tan', registeredText: 'Registered 12 Jan 2026', activityText: 'Active today', status: 'Active'),
-    RegisteredUser(id: 'u2', name: 'Aisyah Rahman', registeredText: 'Registered 3 Feb 2026', activityText: 'Active yesterday', status: 'Active'),
-    RegisteredUser(id: 'u3', name: 'James Lee', registeredText: 'Registered 9 Oct 2025', activityText: 'Last seen 42d ago', status: 'Inactive'),
-    RegisteredUser(id: 'u4', name: 'Kumar Selvam', registeredText: 'Registered 18 Feb 2026', activityText: 'Active 3d ago', status: 'Suspended'),
-  ];
+class _RegisteredUsersScreenState extends State<RegisteredUsersScreen> {
+  final _service = AdminRegisteredUsersService();
+  static const int _pageSize = 50;
+
+  AdminRegisteredUsersSummary? _summary;
+  List<AdminRegisteredUser> _users = [];
+  int _total = 0;
+  bool _loading = true;
+  bool _loadingMore = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _load());
+  }
+
+  Future<void> _load() async {
+    final token = context.read<AuthState>().accessToken;
+    if (token == null || token.isEmpty) {
+      setState(() {
+        _loading = false;
+        _error = 'Please sign in with an administrator account.';
+      });
+      return;
+    }
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final summary = await _service.getSummary(token);
+      final page = await _service.getUsers(token, limit: _pageSize);
+      if (!mounted) return;
+      setState(() {
+        _summary = summary;
+        _users = page.items;
+        _total = page.total;
+        _loading = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = error.toString().replaceFirst('Exception: ', '');
+      });
+    }
+  }
+
+  Future<void> _loadMore() async {
+    if (_loadingMore || _users.length >= _total) return;
+    final token = context.read<AuthState>().accessToken;
+    if (token == null || token.isEmpty) return;
+    setState(() => _loadingMore = true);
+    try {
+      final page = await _service.getUsers(
+        token,
+        limit: _pageSize,
+        offset: _users.length,
+      );
+      if (!mounted) return;
+      setState(() {
+        _users = [..._users, ...page.items];
+        _total = page.total;
+        _loadingMore = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _loadingMore = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not load more users: $error')),
+      );
+    }
+  }
+
+  String _registrationDate(DateTime? date) {
+    if (date == null) return 'Registration date unavailable';
+    const months = [
+      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+    ];
+    return 'Registered ${date.day} ${months[date.month - 1]} ${date.year}';
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -29,40 +108,98 @@ class RegisteredUsersScreen extends StatelessWidget {
         backgroundColor: AppColors.background,
         elevation: 0,
         iconTheme: const IconThemeData(color: AppColors.textPrimary),
-        title: const Text('Registered Users', style: TextStyle(color: AppColors.textPrimary, fontFamily: 'Fraunces', fontSize: 18)),
+        title: const Text(
+          'Registered Users',
+          style: TextStyle(
+            color: AppColors.textPrimary,
+            fontFamily: 'Fraunces',
+            fontSize: 18,
+          ),
+        ),
+        actions: [
+          IconButton(
+            tooltip: 'Refresh registered users',
+            onPressed: _loading ? null : _load,
+            icon: const Icon(Icons.refresh),
+          ),
+        ],
       ),
       body: Column(
         children: [
           Expanded(
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
-              children: [
-                const Text(
-                  'Monitor signup activity and status across the app, '
-                  'independent of individual profile or account edits.',
-                  style: TextStyle(fontSize: 12, color: AppColors.textSecondary, height: 1.5),
-                ),
-                const SizedBox(height: 16),
-                Row(
-                  children: [
-                    Expanded(child: _statTile('TOTAL', '$_total')),
-                    const SizedBox(width: 10),
-                    Expanded(child: _statTile('NEW/WK', '$_newThisWeek')),
-                    const SizedBox(width: 10),
-                    Expanded(child: _statTile('INACTIVE', '$_inactive')),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                Text('$_total USERS', style: AppTextStyles.label),
-                const SizedBox(height: 10),
-                for (final user in _users) ...[
-                  _userRow(context, user),
-                  const SizedBox(height: 10),
-                ],
-              ],
-            ),
+            child: _loading
+                ? const Center(child: CircularProgressIndicator())
+                : _error != null
+                    ? Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(_error!, textAlign: TextAlign.center),
+                              const SizedBox(height: 12),
+                              ElevatedButton(
+                                onPressed: _load,
+                                child: const Text('Retry'),
+                              ),
+                            ],
+                          ),
+                        ),
+                      )
+                    : ListView(
+                        padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+                        children: [
+                          const Text(
+                            'Monitor signup activity and status across the app, '
+                            'independent of individual profile or account edits.',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: AppColors.textSecondary,
+                              height: 1.5,
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                          Row(
+                            children: [
+                              Expanded(child: _statTile('TOTAL', '${_summary?.total ?? 0}')),
+                              const SizedBox(width: 10),
+                              Expanded(child: _statTile('NEW/7D', '${_summary?.newLast7Days ?? 0}')),
+                              const SizedBox(width: 10),
+                              Expanded(child: _statTile('SUSPENDED', '${_summary?.suspended ?? 0}')),
+                            ],
+                          ),
+                          const SizedBox(height: 16),
+                          Text('${_summary?.total ?? _total} USERS', style: AppTextStyles.label),
+                          const SizedBox(height: 10),
+                          if (_users.isEmpty)
+                            const Padding(
+                              padding: EdgeInsets.symmetric(vertical: 40),
+                              child: Text(
+                                'No registered users found.',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(color: AppColors.textSecondary),
+                              ),
+                            ),
+                          for (final user in _users) ...[
+                            _userRow(user),
+                            const SizedBox(height: 10),
+                          ],
+                          if (_users.length < _total)
+                            Center(
+                              child: TextButton(
+                                onPressed: _loadingMore ? null : _loadMore,
+                                child: Text(_loadingMore
+                                    ? 'Loading…'
+                                    : 'Load more (${_users.length} of $_total shown)'),
+                              ),
+                            ),
+                        ],
+                      ),
           ),
-          const AdminBottomNav(currentIndex: 4),
+          const SizedBox(
+            height: 76,
+            child: AdminBottomNav(currentIndex: 4),
+          ),
         ],
       ),
     );
@@ -81,44 +218,72 @@ class RegisteredUsersScreen extends StatelessWidget {
         children: [
           Text(label, style: AppTextStyles.label.copyWith(fontSize: 10)),
           const SizedBox(height: 4),
-          Text(value, style: const TextStyle(fontFamily: 'Fraunces', fontSize: 20, fontWeight: FontWeight.w600)),
+          Text(
+            value,
+            style: const TextStyle(
+              fontFamily: 'Fraunces',
+              fontSize: 20,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
         ],
       ),
     );
   }
 
-  Widget _userRow(BuildContext context, RegisteredUser user) {
-    final statusColor = switch (user.status) {
-      'Active' => AppColors.green,
-      'Suspended' => AppColors.orange,
-      _ => AppColors.textMuted, // Inactive
+  Widget _userRow(AdminRegisteredUser user) {
+    final statusLabel = switch (user.status.toUpperCase()) {
+      'ACTIVE' => 'Active',
+      'SUSPENDED' => 'Suspended',
+      _ => user.status,
+    };
+    final statusColor = switch (user.status.toUpperCase()) {
+      'ACTIVE' => AppColors.green,
+      'SUSPENDED' => AppColors.orange,
+      _ => AppColors.textMuted,
     };
     return Container(
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          border: Border.all(color: AppColors.cardBorder),
-          borderRadius: BorderRadius.circular(14),
-        ),
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(user.name, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
-                  const SizedBox(height: 2),
-                  Text('${user.registeredText} · ${user.activityText}', style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
-                ],
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        border: Border.all(color: AppColors.cardBorder),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  user.displayName,
+                  style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  '${_registrationDate(user.createdAt)} · ${user.email}',
+                  style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                ),
+              ],
+            ),
+          ),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            decoration: BoxDecoration(
+              color: statusColor.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(999),
+            ),
+            child: Text(
+              statusLabel,
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: statusColor,
               ),
             ),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              decoration: BoxDecoration(color: statusColor.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(999)),
-              child: Text(user.status, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: statusColor)),
-            ),
-          ],
-        ),
+          ),
+        ],
+      ),
     );
   }
 }
