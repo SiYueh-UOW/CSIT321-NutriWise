@@ -1,83 +1,126 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import '../../models/food.dart';
-import '../../models/recipe.dart';
-import '../../state/app_state.dart';
+
+import '../../auth/auth_state.dart';
+import '../../services/recipe_library_service.dart';
 import '../../theme.dart';
 import '../../widgets/app_widgets.dart';
 
-/// US#61 create recipe, #62 add ingredients + quantities (nutrition is calculated),
-/// #63 edit. Pass a Recipe as the route argument to edit it; no argument = new.
+/// US#61/62/63: MySQL-backed recipe create/edit using the real Foods library.
+/// Existing demo RecipeCreateScreen is not changed.
 class RecipeEditScreen extends StatefulWidget {
-  const RecipeEditScreen({super.key});
+  final LibraryRecipe? initialRecipe;
+  const RecipeEditScreen({super.key, this.initialRecipe});
 
   @override
   State<RecipeEditScreen> createState() => _RecipeEditScreenState();
 }
 
 class _RecipeEditScreenState extends State<RecipeEditScreen> {
-  static const _dietOptions = [
-    'Vegetarian', 'Vegan', 'Pescatarian', 'Halal', 'Gluten-free', 'Low-carb',
-  ];
-
+  static const _dietOptions = ['Vegetarian', 'Vegan', 'Pescatarian'];
+  final _service = RecipeLibraryService();
   final _name = TextEditingController();
+  final _description = TextEditingController();
+  final _instructions = TextEditingController();
   final _servings = TextEditingController(text: '1');
-  final List<RecipeIngredient> _ingredients = [];
+  final List<DraftRecipeIngredient> _ingredients = [];
   final Set<String> _diets = {};
-  Recipe? _editing;
-  bool _init = false;
+
+  List<RecipeFood> _foods = [];
+  bool _loading = true;
+  bool _saving = false;
+  String? _foodError;
 
   @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (_init) return;
-    _init = true;
-    final arg = ModalRoute.of(context)!.settings.arguments;
-    if (arg is Recipe) {
-      _editing = arg;
-      _name.text = arg.name;
-      _servings.text = '${arg.servings}';
-      _ingredients.addAll(arg.ingredients);
-      _diets.addAll(arg.diets);
+  void initState() {
+    super.initState();
+    final existing = widget.initialRecipe;
+    if (existing != null) {
+      _name.text = existing.name;
+      _description.text = existing.description;
+      _instructions.text = existing.instructions;
+      _servings.text = '${existing.servings}';
+      _diets.addAll(existing.diets);
     }
+    WidgetsBinding.instance.addPostFrameCallback((_) => _loadFoods());
   }
 
   @override
   void dispose() {
     _name.dispose();
+    _description.dispose();
+    _instructions.dispose();
     _servings.dispose();
     super.dispose();
   }
 
-  int get _servingCount => int.tryParse(_servings.text) ?? 1;
+  String? get _token => context.read<AuthState>().accessToken;
+  int get _servingCount => int.tryParse(_servings.text) ?? 0;
 
-  Recipe _draft() => Recipe(
-        id: _editing?.id ?? 'draft',
-        name: _name.text.trim(),
-        servings: _servingCount < 1 ? 1 : _servingCount,
-        ingredients: List.of(_ingredients),
-        diets: {..._diets},
-        isMine: true,
-      );
+  Future<void> _loadFoods() async {
+    final token = _token;
+    if (token == null || token.isEmpty) {
+      setState(() { _loading = false; _foodError = 'Please log in again.'; });
+      return;
+    }
+    setState(() { _loading = true; _foodError = null; });
+    try {
+      final foods = await _service.getFoods(token);
+      if (!mounted) return;
+      final existing = widget.initialRecipe;
+      final selections = <DraftRecipeIngredient>[];
+      if (existing != null) {
+        for (final entry in existing.ingredients) {
+          final matching = foods.where((f) => f.id == entry.foodId).toList();
+          if (matching.isEmpty) {
+            throw Exception('Ingredient ${entry.foodName} is missing from the food library.');
+          }
+          selections.add(DraftRecipeIngredient(
+            food: matching.first, quantity: entry.quantity,
+          ));
+        }
+      }
+      setState(() {
+        _foods = foods;
+        _ingredients
+          ..clear()
+          ..addAll(selections);
+        _loading = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() { _loading = false; _foodError = '$error'; });
+    }
+  }
 
-  Future<double?> _askGrams(Food food) {
-    final c = TextEditingController(text: '100');
+  Future<double?> _askAmount(RecipeFood food) async {
+    var raw = food.defaultServingSize.toStringAsFixed(0);
     return showDialog<double>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(food.name),
-        content: TextField(
-          controller: c,
+        content: TextFormField(
+          initialValue: raw,
+          onChanged: (value) => raw = value,
           autofocus: true,
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          decoration: fieldDecoration('100', suffix: 'g'),
+          decoration: fieldDecoration('Quantity', suffix: food.servingUnit),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
           TextButton(
             onPressed: () {
-              final g = double.tryParse(c.text);
-              Navigator.pop(ctx, (g != null && g > 0) ? g : null);
+              final entered = raw.trim();
+              final qty = double.tryParse(entered);
+              final valid = qty != null && qty.isFinite && qty > 0 &&
+                  qty <= 100000 && RegExp(r'^\d+(\.\d{1,2})?$').hasMatch(entered);
+              if (!valid) {
+                ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(
+                  content: Text('Enter a positive quantity with up to 2 decimals.'),
+                ));
+                return;
+              }
+              Navigator.pop(ctx, qty);
             },
             child: const Text('Add'),
           ),
@@ -87,8 +130,8 @@ class _RecipeEditScreenState extends State<RecipeEditScreen> {
   }
 
   Future<void> _addIngredient() async {
-    final foods = context.read<AppState>().foods;
-    final food = await showModalBottomSheet<Food>(
+    if (_foods.isEmpty) return;
+    final food = await showModalBottomSheet<RecipeFood>(
       context: context,
       isScrollControlled: true,
       backgroundColor: AppColors.background,
@@ -96,140 +139,207 @@ class _RecipeEditScreenState extends State<RecipeEditScreen> {
         padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
         child: SizedBox(
           height: MediaQuery.of(ctx).size.height * 0.75,
-          child: _FoodPicker(foods: foods),
+          child: _FoodPicker(foods: _foods),
         ),
       ),
     );
     if (food == null || !mounted) return;
-    final grams = await _askGrams(food);
-    if (grams == null || !mounted) return;
-    setState(() => _ingredients.add(RecipeIngredient(food: food, grams: grams)));
+    final amount = await _askAmount(food);
+    if (amount == null || !mounted) return;
+    setState(() => _ingredients.add(
+      DraftRecipeIngredient(food: food, quantity: amount),
+    ));
   }
 
-  void _save() {
+  double _sum(double Function(RecipeFood) nutrient) => _ingredients.fold<double>(
+    0, (sum, ingredient) => sum + nutrient(ingredient.food) *
+        ingredient.quantity / ingredient.food.defaultServingSize,
+  ) / (_servingCount > 0 ? _servingCount : 1);
+
+  String _omegaPreview(double? Function(RecipeFood) nutrient) {
+    if (_ingredients.any((entry) => nutrient(entry.food) == null)) {
+      return 'Unknown';
+    }
+    return '${_sum((f) => nutrient(f) ?? 0).toStringAsFixed(2)} g';
+  }
+
+  Future<void> _save() async {
+    if (_saving || _loading || _foodError != null) return;
     String? error;
     if (_name.text.trim().isEmpty) {
-      error = 'Please enter a recipe name';
-    } else if (_servingCount < 1) {
-      error = 'Servings must be at least 1';
+      error = 'Please enter a recipe name.';
+    } else if (_servingCount < 1 || _servingCount > 100) {
+      error = 'Servings must be between 1 and 100.';
     } else if (_ingredients.isEmpty) {
-      error = 'Add at least one ingredient';
+      error = 'Add at least one ingredient.';
     }
     if (error != null) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error)));
       return;
     }
-    final s = context.read<AppState>();
-    final d = _draft();
-    if (_editing != null) {
-      s.updateRecipe(d);
-    } else {
-      s.addRecipe(Recipe(
-        id: s.newRecipeId(),
-        name: d.name,
-        servings: d.servings,
-        ingredients: d.ingredients,
-        diets: d.diets,
-        isMine: true,
-      ));
+    final token = _token;
+    if (token == null || token.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Please log in again.')),
+      );
+      return;
     }
-    Navigator.pop(context);
+    setState(() => _saving = true);
+    try {
+      await _service.saveRecipe(
+        token,
+        _service.recipeBody(
+          name: _name.text.trim(),
+          description: _description.text.trim(),
+          instructions: _instructions.text.trim(),
+          servings: _servingCount,
+          diets: _diets,
+          ingredients: _ingredients,
+        ),
+        recipeId: widget.initialRecipe?.recipeId,
+      );
+      if (!mounted) return;
+      Navigator.pop(context, true);
+    } catch (err) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Save failed: $err')),
+      );
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final d = _draft();
     return Scaffold(
       backgroundColor: AppColors.background,
-      appBar: appBarFor(_editing != null ? 'Edit recipe' : 'New recipe'),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
-        children: [
-          fieldLabel('Recipe name'),
-          TextField(controller: _name, decoration: fieldDecoration('e.g. Mum\'s chicken congee')),
-          fieldLabel('Servings this recipe makes'),
-          TextField(
-            controller: _servings,
-            keyboardType: TextInputType.number,
-            onChanged: (_) => setState(() {}),
-            decoration: fieldDecoration('1'),
-          ),
-          fieldLabel('Dietary tags (optional)'),
-          Wrap(
-            spacing: 8,
-            runSpacing: 4,
-            children: _dietOptions
-                .map((o) => FilterChip(
-                      label: Text(o),
-                      selected: _diets.contains(o),
-                      selectedColor: AppColors.chipBg,
-                      onSelected: (v) => setState(() => v ? _diets.add(o) : _diets.remove(o)),
-                    ))
-                .toList(),
-          ),
-          fieldLabel('Ingredients'),
-          for (var i = 0; i < _ingredients.length; i++)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: AppCard(
-                padding: const EdgeInsets.fromLTRB(14, 6, 4, 6),
-                child: Row(
+      appBar: appBarFor(widget.initialRecipe == null ? 'New recipe' : 'Edit recipe'),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : _foodError != null
+              ? Center(child: Column(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    Expanded(
-                      child: Text(
-                          '${_ingredients[i].food.name} · ${_ingredients[i].grams.toStringAsFixed(0)} g',
-                          style: const TextStyle(fontSize: 13)),
+                    Text(_foodError!, textAlign: TextAlign.center),
+                    TextButton(onPressed: _loadFoods, child: const Text('Retry')),
+                  ],
+                ))
+              : ListView(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+                  children: [
+                    fieldLabel('Recipe name'),
+                    TextField(controller: _name,
+                      maxLength: 255,
+                      decoration: fieldDecoration('e.g. Mum\'s chicken congee')),
+                    fieldLabel('Description (optional)'),
+                    TextField(controller: _description, maxLines: 2,
+                      maxLength: 5000,
+                      decoration: fieldDecoration('Describe your recipe')),
+                    fieldLabel('Servings this recipe makes'),
+                    TextField(controller: _servings,
+                      keyboardType: TextInputType.number,
+                      onChanged: (_) => setState(() {}),
+                      decoration: fieldDecoration('1')),
+                    fieldLabel('Dietary tags (optional, self-reported)'),
+                    Wrap(spacing: 8, runSpacing: 4, children: _dietOptions.map((option) =>
+                      FilterChip(
+                        label: Text(option),
+                        selected: _diets.contains(option),
+                        selectedColor: AppColors.chipBg,
+                        onSelected: (selected) => setState(() {
+                          if (selected) { _diets.add(option); }
+                          else { _diets.remove(option); }
+                        }),
+                      ),
+                    ).toList()),
+                    const SizedBox(height: 12),
+                    fieldLabel('Ingredients'),
+                    for (var i = 0; i < _ingredients.length; i++)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: AppCard(
+                          padding: const EdgeInsets.fromLTRB(14, 6, 4, 6),
+                          child: Row(children: [
+                            Expanded(child: Text(
+                              '${_ingredients[i].food.name} · '
+                              '${_ingredients[i].quantity.toStringAsFixed(2)} '
+                              '${_ingredients[i].food.servingUnit}',
+                              style: const TextStyle(fontSize: 13))),
+                            IconButton(
+                              tooltip: 'Remove ingredient',
+                              icon: const Icon(Icons.close, size: 18,
+                                  color: AppColors.textMuted),
+                              onPressed: _saving ? null : () => setState(
+                                  () => _ingredients.removeAt(i)),
+                            ),
+                          ]),
+                        ),
+                      ),
+                    OutlinedButton.icon(
+                      onPressed: _saving ? null : _addIngredient,
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size.fromHeight(46),
+                        side: const BorderSide(color: AppColors.cardBorder),
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12)),
+                      ),
+                      icon: const Icon(Icons.add, color: AppColors.green),
+                      label: const Text('Add ingredient',
+                        style: TextStyle(color: AppColors.green)),
                     ),
-                    IconButton(
-                      icon: const Icon(Icons.close, size: 18, color: AppColors.textMuted),
-                      onPressed: () => setState(() => _ingredients.removeAt(i)),
+                    if (_ingredients.isNotEmpty) ...[
+                      const SizedBox(height: 16),
+                      AppCard(child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text('Nutrition per serving (preview)',
+                            style: TextStyle(fontSize: 13,
+                                fontWeight: FontWeight.w600)),
+                          const SizedBox(height: 8),
+                          Text(
+                            '${_sum((f) => f.caloriesKcal).toStringAsFixed(0)} kcal · '
+                            '${_sum((f) => f.proteinG).toStringAsFixed(1)} g protein · '
+                            '${_omegaPreview((f) => f.omega3G)} omega-3 · '
+                            '${_omegaPreview((f) => f.omega6G)} omega-6',
+                            style: const TextStyle(fontSize: 12,
+                                color: AppColors.textSecondary, height: 1.4),
+                          ),
+                        ],
+                      )),
+                    ],
+                    const SizedBox(height: 12),
+                    fieldLabel('Cooking instructions'),
+                    TextField(controller: _instructions, maxLines: 5,
+                      maxLength: 16000,
+                      decoration: fieldDecoration('Describe the steps to prepare the dish')),
+                    const SizedBox(height: 12),
+                    const Text(
+                      'Nutrition is calculated by the backend from food records. '
+                      'Allergen information is not verified. '
+                      'Only add dietary tags you are confident apply.',
+                      style: TextStyle(fontSize: 11,
+                          color: AppColors.textSecondary, height: 1.5),
+                    ),
+                    const SizedBox(height: 24),
+                    ElevatedButton(
+                      style: primaryButtonStyle(),
+                      onPressed: _saving ? null : _save,
+                      child: _saving
+                          ? const SizedBox(height: 20, width: 20,
+                              child: CircularProgressIndicator(strokeWidth: 2))
+                          : Text(widget.initialRecipe == null
+                              ? 'Save recipe' : 'Save changes',
+                              style: const TextStyle(fontWeight: FontWeight.w600)),
                     ),
                   ],
                 ),
-              ),
-            ),
-          OutlinedButton.icon(
-            onPressed: _addIngredient,
-            style: OutlinedButton.styleFrom(
-              minimumSize: const Size.fromHeight(46),
-              side: const BorderSide(color: AppColors.cardBorder),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-            ),
-            icon: const Icon(Icons.add, color: AppColors.green),
-            label: const Text('Add ingredient', style: TextStyle(color: AppColors.green)),
-          ),
-          if (_ingredients.isNotEmpty) ...[
-            const SizedBox(height: 16),
-            AppCard(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text('Nutrition per serving (calculated)',
-                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-                  const SizedBox(height: 8),
-                  Text(
-                      '${d.kcal.toStringAsFixed(0)} kcal · ${d.protein.toStringAsFixed(1)} g protein · '
-                      '${d.omega3.toStringAsFixed(2)} g omega-3 · ${d.omega6.toStringAsFixed(2)} g omega-6',
-                      style: const TextStyle(fontSize: 12, color: AppColors.textSecondary, height: 1.4)),
-                ],
-              ),
-            ),
-          ],
-          const SizedBox(height: 24),
-          ElevatedButton(
-            style: primaryButtonStyle(),
-            onPressed: _save,
-            child: Text(_editing != null ? 'Save changes' : 'Save recipe',
-                style: const TextStyle(fontWeight: FontWeight.w600)),
-          ),
-        ],
-      ),
     );
   }
 }
 
 class _FoodPicker extends StatefulWidget {
-  final List<Food> foods;
+  final List<RecipeFood> foods;
   const _FoodPicker({required this.foods});
 
   @override
@@ -237,36 +347,35 @@ class _FoodPicker extends StatefulWidget {
 }
 
 class _FoodPickerState extends State<_FoodPicker> {
-  String _q = '';
+  String _query = '';
 
   @override
   Widget build(BuildContext context) {
-    final list = widget.foods
-        .where((f) => f.name.toLowerCase().contains(_q.trim().toLowerCase()))
-        .toList();
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
-          child: TextField(
-            onChanged: (v) => setState(() => _q = v),
-            decoration: fieldDecoration('Search foods').copyWith(
-              prefixIcon: const Icon(Icons.search, color: AppColors.textMuted),
-            ),
+    final matching = widget.foods.where((f) =>
+      f.name.toLowerCase().contains(_query.trim().toLowerCase())
+    ).toList();
+    return Column(children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
+        child: TextField(
+          onChanged: (value) => setState(() => _query = value),
+          decoration: fieldDecoration('Search foods').copyWith(
+            prefixIcon: const Icon(Icons.search, color: AppColors.textMuted),
           ),
         ),
-        Expanded(
-          child: ListView.builder(
-            itemCount: list.length,
-            itemBuilder: (context, i) => ListTile(
-              title: Text(list[i].name, style: const TextStyle(fontSize: 14)),
-              subtitle: Text('${list[i].kcal.toStringAsFixed(0)} kcal per 100 g',
-                  style: const TextStyle(fontSize: 12)),
-              onTap: () => Navigator.pop(context, list[i]),
-            ),
+      ),
+      Expanded(child: ListView.builder(
+        itemCount: matching.length,
+        itemBuilder: (context, i) => ListTile(
+          title: Text(matching[i].name),
+          subtitle: Text(
+            '${matching[i].caloriesKcal.toStringAsFixed(0)} kcal per '
+            '${matching[i].defaultServingSize.toStringAsFixed(0)} '
+            '${matching[i].servingUnit}',
           ),
+          onTap: () => Navigator.pop(context, matching[i]),
         ),
-      ],
-    );
+      )),
+    ]);
   }
 }

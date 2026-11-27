@@ -2,124 +2,204 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../../state/app_state.dart';
+import '../../services/profile_service.dart';
+import '../../services/goals_service.dart';
 import '../../auth/auth_state.dart';
 import '../../theme.dart';
 import '../../widgets/user_bottom_nav.dart';
 import '../../widgets/app_widgets.dart';
 
-/// US#21 logout, #23 view profile + BMI + goals,
-/// #24 update height/weight, #25 delete profile.
-class ProfileScreen extends StatelessWidget {
+/// US#21 logout, #23 view saved profile + BMI + goals,
+/// #24 update height/weight. Account deletion is deliberately not enabled yet.
+class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
 
-  Future<void> _editBody(BuildContext context) async {
-    final state = context.read<AppState>();
+  @override
+  State<ProfileScreen> createState() => _ProfileScreenState();
+}
+
+class _ProfileScreenState extends State<ProfileScreen> {
+  Map<String, dynamic>? _profile;
+  Map<String, dynamic>? _goals;
+  bool _loading = true;
+  bool _saving = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadSavedData();
+  }
+
+  Future<void> _loadSavedData() async {
+    final token = context.read<AuthState>().accessToken;
+    if (token == null || token.isEmpty) {
+      setState(() {
+        _loading = false;
+        _error = 'Please log in again.';
+      });
+      return;
+    }
+
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final results = await Future.wait<Map<String, dynamic>>([
+        ProfileService().getProfile(token),
+        GoalsService().getGoals(token),
+      ]);
+      if (!mounted) return;
+      setState(() {
+        _profile = results[0];
+        _goals = results[1];
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = 'Unable to load your saved profile. Check FastAPI and retry.';
+      });
+      debugPrint('Profile loading error: $e');
+    }
+  }
+
+  Future<void> _editBody() async {
+    if (_profile == null || _saving) return;
+    final heightNow = (_profile!['height_cm'] as num?)?.toDouble();
+    final weightNow = (_profile!['weight_kg'] as num?)?.toDouble();
 
     final h = TextEditingController(
-      text: state.profile.heightCm.toStringAsFixed(0),
+      text: heightNow?.toStringAsFixed(0) ?? '',
     );
-
     final w = TextEditingController(
-      text: state.profile.weightKg.toStringAsFixed(1),
+      text: weightNow?.toStringAsFixed(1) ?? '',
     );
 
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (dialogContext) => AlertDialog(
         title: const Text('Update height & weight'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             TextField(
               controller: h,
-              keyboardType: const TextInputType.numberWithOptions(
-                decimal: true,
-              ),
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
               decoration: fieldDecoration('Height', suffix: 'cm'),
             ),
             const SizedBox(height: 12),
             TextField(
               controller: w,
-              keyboardType: const TextInputType.numberWithOptions(
-                decimal: true,
-              ),
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
               decoration: fieldDecoration('Weight', suffix: 'kg'),
             ),
           ],
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
+            onPressed: () => Navigator.pop(dialogContext, false),
             child: const Text('Cancel'),
           ),
           TextButton(
-            onPressed: () => Navigator.pop(ctx, true),
+            onPressed: () => Navigator.pop(dialogContext, true),
             child: const Text('Save'),
           ),
         ],
       ),
     );
 
-    final height = double.tryParse(h.text);
-    final weight = double.tryParse(w.text);
+    final height = double.tryParse(h.text.trim());
+    final weight = double.tryParse(w.text.trim());
+    h.dispose();
+    w.dispose();
+    if (!mounted || ok != true) return;
 
-    if (ok == true &&
-        height != null &&
-        weight != null &&
-        height > 0 &&
-        weight > 0) {
-      state.updateProfile(
+    if (height == null || weight == null || !height.isFinite ||
+        !weight.isFinite || height <= 0 || height > 300 ||
+        weight <= 0 || weight > 500) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Enter a positive height (up to 300 cm) and weight (up to 500 kg).')),
+      );
+      return;
+    }
+
+    final token = context.read<AuthState>().accessToken;
+    if (token == null || token.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Please log in again.')),
+      );
+      return;
+    }
+
+    setState(() => _saving = true);
+    try {
+      final saved = await ProfileService().updateProfile(
+        accessToken: token,
         heightCm: height,
         weightKg: weight,
       );
+      if (!mounted) return;
+      setState(() => _profile = saved);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Profile saved to MySQL.')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      debugPrint('Profile update error: $e');
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not save profile. Check FastAPI and retry.')),
+      );
+    } finally {
+      if (mounted) setState(() => _saving = false);
     }
-
-    h.dispose();
-    w.dispose();
   }
 
-  Future<void> _confirmDelete(BuildContext context) async {
-    final ok = await showDialog<bool>(
+  Future<void> _confirmDelete() async {
+    // Do not pretend the account was deleted by simply logging out.
+    // DELETE /me also deletes food logs, goals and personal information.
+    await showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Delete profile?'),
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Account deletion not connected'),
         content: const Text(
-          'This permanently removes your profile and personal information. '
-          'This cannot be undone.',
+          'Deleting an account also permanently deletes its saved food logs '
+          'and goals. We will connect and test this separately. '
+          'Your account has not been deleted.',
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text(
-              'Delete',
-              style: TextStyle(color: AppColors.orange),
-            ),
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('OK'),
           ),
         ],
       ),
     );
+  }
 
-    if (ok == true && context.mounted) {
-      // TODO: call DELETE /users/me on FastAPI.
-      context.read<AuthState>().logout();
-
-      Navigator.pushNamedAndRemoveUntil(
-        context,
-        '/login',
-        (route) => false,
-      );
-    }
+  String _bmiCategory(double? bmi) {
+    if (bmi == null) return 'Enter height and weight to calculate BMI';
+    if (bmi < 18.5) return 'Underweight';
+    if (bmi < 25) return 'Healthy range';
+    if (bmi < 30) return 'Overweight';
+    return 'Obese';
   }
 
   @override
   Widget build(BuildContext context) {
-    final state = context.watch<AppState>();
-    final profile = state.profile;
+    final profile = _profile;
+    final goals = _goals;
+    final displayName = (profile?['display_name'] as String?)?.trim();
+    final name = displayName != null && displayName.isNotEmpty
+        ? displayName
+        : 'NutriWise user';
+    final email = (profile?['email'] as String?) ??
+        context.watch<AuthState>().email ?? '';
+    final heightCm = (profile?['height_cm'] as num?)?.toDouble();
+    final weightKg = (profile?['weight_kg'] as num?)?.toDouble();
+    final bmi = (profile?['bmi'] as num?)?.toDouble();
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -160,6 +240,25 @@ class ProfileScreen extends StatelessWidget {
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(24, 4, 24, 20),
                 children: [
+                  if (_loading)
+                    const Padding(
+                      padding: EdgeInsets.all(36),
+                      child: Center(child: CircularProgressIndicator()),
+                    ),
+                  if (_error != null)
+                    AppCard(
+                      child: Column(
+                        children: [
+                          Text(_error!),
+                          const SizedBox(height: 12),
+                          OutlinedButton(
+                            onPressed: _loadSavedData,
+                            child: const Text('Retry'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  if (profile != null) ...[
                   // USER INFORMATION
                   AppCard(
                     padding: const EdgeInsets.all(18),
@@ -184,7 +283,7 @@ class ProfileScreen extends StatelessWidget {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                profile.name,
+                                name,
                                 style: const TextStyle(
                                   fontSize: 16,
                                   fontWeight: FontWeight.w700,
@@ -192,7 +291,7 @@ class ProfileScreen extends StatelessWidget {
                               ),
                               const SizedBox(height: 4),
                               Text(
-                                profile.email,
+                                email,
                                 style: const TextStyle(
                                   fontSize: 12,
                                   color: AppColors.textSecondary,
@@ -227,7 +326,7 @@ class ProfileScreen extends StatelessWidget {
                         ),
                       ),
                       TextButton.icon(
-                        onPressed: () => _editBody(context),
+                        onPressed: _saving ? null : _editBody,
                         icon: const Icon(Icons.edit_outlined, size: 15),
                         label: const Text('Edit'),
                         style: TextButton.styleFrom(
@@ -245,7 +344,7 @@ class ProfileScreen extends StatelessWidget {
                             Expanded(
                               child: _bodyStat(
                                 'Height',
-                                '${profile.heightCm.toStringAsFixed(0)} cm',
+                                heightCm == null ? 'Not set' : '${heightCm.toStringAsFixed(0)} cm',
                                 Icons.height,
                               ),
                             ),
@@ -257,7 +356,7 @@ class ProfileScreen extends StatelessWidget {
                             Expanded(
                               child: _bodyStat(
                                 'Weight',
-                                '${profile.weightKg.toStringAsFixed(1)} kg',
+                                weightKg == null ? 'Not set' : '${weightKg.toStringAsFixed(1)} kg',
                                 Icons.monitor_weight_outlined,
                               ),
                             ),
@@ -283,7 +382,7 @@ class ProfileScreen extends StatelessWidget {
                                   ),
                                   const SizedBox(height: 5),
                                   Text(
-                                    profile.bmi.toStringAsFixed(1),
+                                    bmi?.toStringAsFixed(1) ?? '—',
                                     style: const TextStyle(
                                       fontSize: 27,
                                       fontWeight: FontWeight.w700,
@@ -291,7 +390,7 @@ class ProfileScreen extends StatelessWidget {
                                     ),
                                   ),
                                   Text(
-                                    profile.bmiCategory,
+                                    _bmiCategory(bmi),
                                     style: const TextStyle(
                                       fontSize: 12,
                                       color: AppColors.textSecondary,
@@ -330,8 +429,10 @@ class ProfileScreen extends StatelessWidget {
                   const SizedBox(height: 10),
 
                   AppCard(
-                    onTap: () {
-                      Navigator.pushNamed(context, '/goals');
+                    onTap: () async {
+                      await Navigator.pushNamed(context, '/goals');
+                      // Refresh the profile card from MySQL when goals close.
+                      if (mounted) await _loadSavedData();
                     },
                     child: Row(
                       children: [
@@ -350,9 +451,11 @@ class ProfileScreen extends StatelessWidget {
                               ),
                               const SizedBox(height: 5),
                               Text(
-                                '${state.goals.calories} kcal · '
-                                '${state.goals.proteinG} g protein · '
-                                '${state.goals.waterMl} ml water',
+                                goals == null
+                                    ? 'Saved goals unavailable'
+                                    : '${goals['calories']} kcal · '
+                                      '${goals['protein_g']} g protein · '
+                                      '${goals['water_ml']} ml water',
                                 style: const TextStyle(
                                   fontSize: 11,
                                   color: AppColors.textSecondary,
@@ -434,7 +537,7 @@ class ProfileScreen extends StatelessWidget {
 
                   Center(
                     child: TextButton.icon(
-                      onPressed: () => _confirmDelete(context),
+                      onPressed: _confirmDelete,
                       icon: const Icon(
                         Icons.delete_outline,
                         size: 17,
@@ -445,6 +548,7 @@ class ProfileScreen extends StatelessWidget {
                       ),
                     ),
                   ),
+                  ],
                 ],
               ),
             ),

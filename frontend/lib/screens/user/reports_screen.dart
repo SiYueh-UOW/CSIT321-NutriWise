@@ -6,7 +6,11 @@ import '../../widgets/app_widgets.dart';
 import '../../theme.dart';
 import '../../models/food.dart';
 import '../../models/report_metric.dart';
-import '../../state/app_state.dart';
+import '../../auth/auth_state.dart';
+import '../../services/reports_service.dart';
+import '../../services/nutrition_service.dart';
+import '../../services/food_log_service.dart';
+import '../../services/goals_service.dart';
 import '../../widgets/bar_chart.dart';
 import '../../widgets/user_bottom_nav.dart';
 
@@ -127,6 +131,7 @@ class ReportsScreen extends StatelessWidget {
   }
 }
 
+
 // ---------------------------------------------------------------- Daily
 
 class _DailyTab extends StatefulWidget {
@@ -138,29 +143,61 @@ class _DailyTab extends StatefulWidget {
 
 class _DailyTabState extends State<_DailyTab> {
   DateTime _day = DateTime.now();
+  DailyNutritionSummary? _summary;
+  List<ApiFoodLog> _logs = [];
+  bool _loading = true;
+  String? _error;
+  int _requestId = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _load());
+  }
+
+  Future<void> _load() async {
+    final token = context.read<AuthState>().accessToken;
+    if (token == null || token.isEmpty) {
+      setState(() { _loading = false; _error = 'Please log in again.'; });
+      return;
+    }
+    final currentRequest = ++_requestId;
+    final day = _day;
+    setState(() { _loading = true; _error = null; });
+    try {
+      final results = await Future.wait<Object>([
+        ReportsService().getSummaryForDay(accessToken: token, day: day),
+        ReportsService().getLogsForDay(accessToken: token, day: day),
+      ]);
+      if (!mounted || currentRequest != _requestId) return;
+      setState(() {
+        _summary = results[0] as DailyNutritionSummary;
+        _logs = results[1] as List<ApiFoodLog>;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted || currentRequest != _requestId) return;
+      setState(() { _error = e.toString(); _loading = false; });
+    }
+  }
 
   void _shift(int days) {
-    setState(() {
-      _day = _day.add(Duration(days: days));
-    });
+    setState(() => _day = _day.add(Duration(days: days)));
+    _load();
   }
 
   @override
   Widget build(BuildContext context) {
-    final state = context.watch<AppState>();
-    final sum = state.summaryFor(_day);
-    final logs = state.logsOn(_day);
     final isToday = _sameDay(_day, DateTime.now());
+    final sum = _summary;
+    final logs = _logs;
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(24, 8, 24, 20),
       children: [
-        // DATE NAVIGATION
+        // DATE NAVIGATION — unchanged visual design.
         AppCard(
-          padding: const EdgeInsets.symmetric(
-            horizontal: 10,
-            vertical: 4,
-          ),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
@@ -170,20 +207,10 @@ class _DailyTabState extends State<_DailyTab> {
               ),
               Column(
                 children: [
-                  Text(
-                    _dayLabel(_day),
-                    style: const TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  Text(
-                    '${_day.day} ${_mo[_day.month - 1]} ${_day.year}',
-                    style: const TextStyle(
-                      fontSize: 11,
-                      color: AppColors.textSecondary,
-                    ),
-                  ),
+                  Text(_dayLabel(_day),
+                      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+                  Text('${_day.day} ${_mo[_day.month - 1]} ${_day.year}',
+                      style: const TextStyle(fontSize: 11, color: AppColors.textSecondary)),
                 ],
               ),
               IconButton(
@@ -193,224 +220,144 @@ class _DailyTabState extends State<_DailyTab> {
             ],
           ),
         ),
-
         const SizedBox(height: 16),
-
-        const Text(
-          'DAILY NUTRITION SUMMARY',
-          style: AppTextStyles.label,
-        ),
-
-        const SizedBox(height: 10),
-
-        // NUTRIENT SUMMARY
-        AppCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              NutrientBar(
-                label: 'Calories',
-                value: sum.kcal,
-                goal: state.goals.calories.toDouble(),
-                unit: 'kcal',
-              ),
-              const SizedBox(height: 18),
-              NutrientBar(
-                label: 'Protein',
-                value: sum.protein,
-                goal: state.goals.proteinG.toDouble(),
-                unit: 'g',
-              ),
-              const SizedBox(height: 18),
-              NutrientBar(
-                label: 'Water',
-                value: sum.waterMl.toDouble(),
-                goal: state.goals.waterMl.toDouble(),
-                unit: 'ml',
-              ),
-              const SizedBox(height: 18),
-              NutrientBar(
-                label: 'Omega-3',
-                value: sum.omega3,
-                goal: AppState.omega3TargetG,
-                unit: 'g',
-              ),
-              const SizedBox(height: 18),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Text(
-                    'Omega-6',
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  Text(
-                    '${sum.omega6.toStringAsFixed(1)} g',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: AppColors.textSecondary,
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-
-        const SizedBox(height: 18),
-
-        // MEAL BREAKDOWN
-        const Text(
-          'MEAL BREAKDOWN',
-          style: AppTextStyles.label,
-        ),
-
-        const SizedBox(height: 10),
-
-        if (logs.isEmpty)
+        if (_loading)
+          const Padding(
+            padding: EdgeInsets.all(24),
+            child: Center(child: CircularProgressIndicator()),
+          )
+        else if (_error != null)
+          AppCard(child: Column(children: [
+            Text('Could not load report: $_error'),
+            TextButton(onPressed: _load, child: const Text('Retry')),
+          ]))
+        else if (sum != null) ...[
+          const Text('DAILY NUTRITION SUMMARY', style: AppTextStyles.label),
+          const SizedBox(height: 10),
           AppCard(
-            padding: const EdgeInsets.all(24),
             child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Icon(
-                  Icons.restaurant_outlined,
-                  size: 38,
-                  color: AppColors.green,
-                ),
+                NutrientBar(label: 'Calories', value: sum.caloriesKcal,
+                    goal: sum.goals.calories.toDouble(), unit: 'kcal'),
+                const SizedBox(height: 18),
+                NutrientBar(label: 'Protein', value: sum.proteinG,
+                    goal: sum.goals.proteinG.toDouble(), unit: 'g'),
+                const SizedBox(height: 18),
+                NutrientBar(label: 'Water', value: sum.waterMl.toDouble(),
+                    goal: sum.goals.waterMl.toDouble(), unit: 'ml'),
+                const SizedBox(height: 18),
+                if (sum.goals.omega3G != null && sum.goals.omega3G! > 0)
+                  NutrientBar(label: 'Omega-3', value: sum.omega3G,
+                      goal: sum.goals.omega3G!, unit: 'g')
+                else
+                  _plainNutrient('Omega-3', sum.omega3G),
+                const SizedBox(height: 18),
+                if (sum.goals.omega6G != null && sum.goals.omega6G! > 0)
+                  NutrientBar(label: 'Omega-6', value: sum.omega6G,
+                      goal: sum.goals.omega6G!, unit: 'g')
+                else
+                  _plainNutrient('Omega-6', sum.omega6G),
+              ],
+            ),
+          ),
+          const SizedBox(height: 18),
+          const Text('MEAL BREAKDOWN', style: AppTextStyles.label),
+          const SizedBox(height: 10),
+          if (logs.isEmpty)
+            AppCard(
+              padding: const EdgeInsets.all(24),
+              child: Column(children: [
+                const Icon(Icons.restaurant_outlined, size: 38, color: AppColors.green),
                 const SizedBox(height: 10),
-                const Text(
-                  'No food logged',
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
+                const Text('No food logged',
+                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
                 const SizedBox(height: 5),
-                const Text(
-                  'Nothing was logged on this day.',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: AppColors.textSecondary,
-                  ),
-                ),
+                const Text('Nothing was logged on this day.',
+                    style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
                 if (isToday) ...[
                   const SizedBox(height: 12),
                   TextButton.icon(
-                    onPressed: () {
-                      Navigator.pushNamed(context, '/food-search');
-                    },
-                    icon: const Icon(Icons.add),
-                    label: const Text('Add food'),
+                    onPressed: () => Navigator.pushNamed(context, '/food-search'),
+                    icon: const Icon(Icons.add), label: const Text('Add food'),
                   ),
                 ],
-              ],
-            ),
-          )
-        else ...[
-          AppCard(
-            child: Column(
+              ]),
+            )
+          else ...[
+            AppCard(child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  'Calories by meal',
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
+                const Text('Calories by meal',
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
                 const SizedBox(height: 12),
                 for (final meal in Meal.values)
-                  if (logs.any((log) => log.meal == meal))
+                  if (logs.any((log) => log.mealType == meal.name.toUpperCase()))
                     Padding(
                       padding: const EdgeInsets.symmetric(vertical: 6),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              meal.label,
-                              style: const TextStyle(fontSize: 13),
-                            ),
-                          ),
-                          Text(
-                            '${logs.where((log) => log.meal == meal).fold(0.0, (a, log) => a + log.kcal).toStringAsFixed(0)} kcal',
-                            style: const TextStyle(
-                              fontSize: 12,
-                              color: AppColors.textSecondary,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ],
-                      ),
+                      child: Row(children: [
+                        Expanded(child: Text(meal.label,
+                            style: const TextStyle(fontSize: 13))),
+                        Text(
+                          '${logs.where((log) => log.mealType == meal.name.toUpperCase()).fold<double>(0.0, (a, log) => a + log.caloriesKcal).toStringAsFixed(0)} kcal',
+                          style: const TextStyle(fontSize: 12,
+                              color: AppColors.textSecondary, fontWeight: FontWeight.w600),
+                        ),
+                      ]),
                     ),
               ],
-            ),
-          ),
-
-          const SizedBox(height: 12),
-
-          AppCard(
-            child: Column(
+            )),
+            const SizedBox(height: 12),
+            AppCard(child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  'Foods logged',
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
+                const Text('Foods logged',
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
                 const SizedBox(height: 12),
                 for (final log in logs)
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 7),
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 34,
-                          height: 34,
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFEAF1E9),
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: const Icon(
-                            Icons.restaurant,
-                            size: 17,
-                            color: AppColors.greenDark,
-                          ),
+                    child: Row(children: [
+                      Container(
+                        width: 34, height: 34,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFEAF1E9),
+                          borderRadius: BorderRadius.circular(10),
                         ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            log.food.name,
-                            style: const TextStyle(fontSize: 12),
-                          ),
-                        ),
-                        Text(
-                          '${log.grams.toStringAsFixed(0)} g · ${log.kcal.toStringAsFixed(0)} kcal',
-                          style: const TextStyle(
-                            fontSize: 11,
-                            color: AppColors.textSecondary,
-                          ),
-                        ),
-                      ],
-                    ),
+                        child: const Icon(Icons.restaurant, size: 17,
+                            color: AppColors.greenDark),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(child: Text(log.foodName,
+                          style: const TextStyle(fontSize: 12))),
+                      Text(
+                        '${log.quantity.toStringAsFixed(0)} ${log.servingUnit} · ${log.caloriesKcal.toStringAsFixed(0)} kcal',
+                        style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                      ),
+                    ]),
                   ),
               ],
-            ),
-          ),
+            )),
+          ],
         ],
       ],
     );
   }
+
+  Widget _plainNutrient(String label, double value) => Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(label, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+          Text('${value.toStringAsFixed(2)} g',
+              style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+        ],
+      );
 }
 
 // ------------------------------------------------------- Weekly / Monthly
 
 class _RangeTab extends StatefulWidget {
   final int days;
-
   const _RangeTab({required this.days});
 
   @override
@@ -419,199 +366,174 @@ class _RangeTab extends StatefulWidget {
 
 class _RangeTabState extends State<_RangeTab> {
   ReportMetric _metric = ReportMetric.calories;
+  List<ApiDayTotals> _days = [];
+  NutritionGoals? _goals;
+  bool _loading = true;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _load());
+  }
+
+  Future<void> _load() async {
+    final token = context.read<AuthState>().accessToken;
+    if (token == null || token.isEmpty) {
+      setState(() { _loading = false; _error = 'Please log in again.'; });
+      return;
+    }
+    setState(() { _loading = true; _error = null; });
+    final now = DateTime.now();
+    final end = DateTime(now.year, now.month, now.day);
+    final start = end.subtract(Duration(days: widget.days - 1));
+    try {
+      final results = await Future.wait<Object>([
+        ReportsService().getDailyTotals(accessToken: token, start: start, end: end),
+        GoalsService().getGoals(token),
+      ]);
+      if (!mounted) return;
+      setState(() {
+        _days = results[0] as List<ApiDayTotals>;
+        _goals = NutritionGoals.fromJson(results[1] as Map<String, dynamic>);
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() { _error = e.toString(); _loading = false; });
+    }
+  }
+
+  double _value(ApiDayTotals d, ReportMetric m) => switch (m) {
+    ReportMetric.calories => d.caloriesKcal,
+    ReportMetric.protein => d.proteinG,
+    ReportMetric.omega3 => d.omega3G,
+    ReportMetric.omega6 => d.omega6G,
+    ReportMetric.water => d.waterMl.toDouble(),
+  };
+
+  double? _goal(ReportMetric m) => switch (m) {
+    ReportMetric.calories => _goals?.calories.toDouble(),
+    ReportMetric.protein => _goals?.proteinG.toDouble(),
+    ReportMetric.omega3 => _goals?.omega3G,
+    ReportMetric.omega6 => _goals?.omega6G,
+    ReportMetric.water => _goals?.waterMl.toDouble(),
+  };
 
   @override
   Widget build(BuildContext context) {
-    final state = context.watch<AppState>();
-
-    final list = state.lastDays(widget.days).reversed.toList();
-    final values = list.map((day) {
-      return state.valueFor(day, _metric);
-    }).toList();
-
+    final values = _days.map((day) => _value(day, _metric)).toList();
     final active = values.where((value) => value > 0).toList();
-
-    final avg = active.isEmpty
-        ? 0.0
-        : active.fold(0.0, (a, value) => a + value) / active.length;
-
-    final best = active.isEmpty
-        ? 0.0
+    final avg = active.isEmpty ? 0.0
+        : active.fold<double>(0.0, (a, value) => a + value) / active.length;
+    final best = active.isEmpty ? 0.0
         : active.reduce((a, b) => a > b ? a : b);
-
-    final goal = state.goalFor(_metric);
-
-    final onTarget = active.where((value) {
-      return state.metGoal(_metric, value);
-    }).length;
-
+    final goal = _goal(_metric);
+    final onTarget = goal == null || goal <= 0 ? 0 : active.where((value) =>
+      _metric == ReportMetric.calories ? value <= goal : value >= goal,
+    ).length;
     final labels = <String>[
-      for (var i = 0; i < list.length; i++)
+      for (var i = 0; i < _days.length; i++)
         widget.days == 7
-            ? _wd[list[i].day.weekday - 1].substring(0, 1)
-            : (i % 5 == 0 ? '${list[i].day.day}' : ''),
+          ? _wd[_days[i].day.weekday - 1].substring(0, 1)
+          : (i % 5 == 0 ? '${_days[i].day.day}' : ''),
     ];
+
+    if (_loading) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (_error != null) {
+      return Center(child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text('Could not load reports: $_error'),
+          TextButton(onPressed: _load, child: const Text('Retry')),
+        ],
+      ));
+    }
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(24, 8, 24, 20),
       children: [
-        const Text(
-          'SELECT NUTRIENT',
-          style: AppTextStyles.label,
-        ),
-
+        const Text('SELECT NUTRIENT', style: AppTextStyles.label),
         const SizedBox(height: 10),
-
-        // METRIC FILTERS
         Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: ReportMetric.values.map((metric) {
-            return ChoiceChip(
-              label: Text(metric.label),
-              selected: _metric == metric,
-              selectedColor: AppColors.chipBg,
-              onSelected: (_) {
-                setState(() => _metric = metric);
-              },
-            );
-          }).toList(),
+          spacing: 8, runSpacing: 8,
+          children: ReportMetric.values.map((metric) => ChoiceChip(
+            label: Text(metric.label),
+            selected: _metric == metric,
+            selectedColor: AppColors.chipBg,
+            onSelected: (_) => setState(() => _metric = metric),
+          )).toList(),
         ),
-
         const SizedBox(height: 18),
-
-        // CHART
-        AppCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                '${_metric.label} · last ${widget.days} days',
-                style: const TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                widget.days == 7
-                    ? 'Your daily progress over the past week'
-                    : 'Your daily progress over the past month',
-                style: const TextStyle(
-                  fontSize: 11,
-                  color: AppColors.textSecondary,
-                ),
-              ),
-              const SizedBox(height: 18),
-              SimpleBarChart(
-                values: values,
-                labels: labels,
-                goal: goal,
-                highlightOver: _metric == ReportMetric.calories,
-              ),
-              if (goal != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: 12),
-                  child: Row(
-                    children: [
-                      Container(
-                        width: 8,
-                        height: 8,
-                        decoration: const BoxDecoration(
-                          color: AppColors.orange,
-                          shape: BoxShape.circle,
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
-                          'Goal: ${_metric.format(goal)} ${_metric.unit}',
-                          style: const TextStyle(
-                            fontSize: 11,
-                            color: AppColors.textMuted,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-            ],
-          ),
-        ),
-
-        const SizedBox(height: 18),
-
-        const Text(
-          'PERFORMANCE SUMMARY',
-          style: AppTextStyles.label,
-        ),
-
-        const SizedBox(height: 10),
-
-        // STATISTICS
-        AppCard(
-          child: Column(
-            children: [
-              _stat(
-                'Daily average',
-                '${_metric.format(avg)} ${_metric.unit}',
-                Icons.trending_up,
-              ),
-              const Divider(height: 18, color: AppColors.cardBorder),
-              _stat(
-                'Highest day',
-                '${_metric.format(best)} ${_metric.unit}',
-                Icons.arrow_upward,
-              ),
-              const Divider(height: 18, color: AppColors.cardBorder),
-              _stat(
-                'Days with data',
-                '${active.length} of ${widget.days}',
-                Icons.calendar_today_outlined,
-              ),
-              if (goal != null) ...[
-                const Divider(height: 18, color: AppColors.cardBorder),
-                _stat(
-                  _metric == ReportMetric.calories
-                      ? 'Days within goal'
-                      : 'Days goal reached',
-                  '$onTarget of ${active.length}',
-                  Icons.flag_outlined,
-                ),
-              ],
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _stat(String label, String value, IconData icon) {
-    return Row(
-      children: [
-        Icon(
-          icon,
-          size: 18,
-          color: AppColors.green,
-        ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Text(
-            label,
-            style: const TextStyle(
-              fontSize: 12,
-              color: AppColors.textSecondary,
+        AppCard(child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('${_metric.label} · last ${widget.days} days',
+                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+            const SizedBox(height: 6),
+            Text(widget.days == 7
+                ? 'Your daily progress over the past week'
+                : 'Your daily progress over the past month',
+                style: const TextStyle(fontSize: 11, color: AppColors.textSecondary)),
+            const SizedBox(height: 18),
+            SimpleBarChart(
+              values: values, labels: labels,
+              goal: goal != null && goal > 0 ? goal : null,
+              highlightOver: _metric == ReportMetric.calories,
             ),
-          ),
-        ),
-        Text(
-          value,
-          style: const TextStyle(
-            fontSize: 13,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
+            if (goal != null && goal > 0)
+              Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: Row(children: [
+                  Container(width: 8, height: 8,
+                      decoration: const BoxDecoration(
+                          color: AppColors.orange, shape: BoxShape.circle)),
+                  const SizedBox(width: 6),
+                  Expanded(child: Text(
+                    'Goal: ${_metric.format(goal)} ${_metric.unit}',
+                    style: const TextStyle(fontSize: 11, color: AppColors.textMuted),
+                  )),
+                ]),
+              ),
+          ],
+        )),
+        const SizedBox(height: 18),
+        const Text('PERFORMANCE SUMMARY', style: AppTextStyles.label),
+        const SizedBox(height: 10),
+        AppCard(child: Column(
+          children: [
+            _stat('Daily average (days with intake)',
+                '${_metric.format(avg)} ${_metric.unit}', Icons.trending_up),
+            const Divider(height: 18, color: AppColors.cardBorder),
+            _stat('Highest day',
+                '${_metric.format(best)} ${_metric.unit}', Icons.arrow_upward),
+            const Divider(height: 18, color: AppColors.cardBorder),
+            _stat('Days with data',
+                '${active.length} of ${widget.days}', Icons.calendar_today_outlined),
+            if (goal != null && goal > 0) ...[
+              const Divider(height: 18, color: AppColors.cardBorder),
+              _stat(_metric == ReportMetric.calories
+                  ? 'Days within goal' : 'Days goal reached',
+                  '$onTarget of ${active.length}', Icons.flag_outlined),
+            ],
+          ],
+        )),
+        const SizedBox(height: 6),
+        const Text('Weekly/monthly goal lines use your current saved goals.',
+            style: TextStyle(fontSize: 10, color: AppColors.textMuted)),
       ],
     );
   }
+
+  Widget _stat(String label, String value, IconData icon) => Row(
+    children: [
+      Icon(icon, size: 18, color: AppColors.green),
+      const SizedBox(width: 10),
+      Expanded(child: Text(label, style: const TextStyle(
+          fontSize: 12, color: AppColors.textSecondary))),
+      Text(value, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+    ],
+  );
 }
