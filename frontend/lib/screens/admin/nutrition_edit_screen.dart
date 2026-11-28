@@ -5,6 +5,7 @@ import '../../auth/auth_state.dart';
 import '../../models/app_models.dart';
 import '../../services/admin_food_records_service.dart';
 import '../../theme.dart';
+import 'admin_food_custom_nutrients_screen.dart';
 import '../../widgets/simple_form_screen.dart';
 
 /// US#17 — Edit a real food entry's nutritional values.
@@ -239,6 +240,16 @@ class _NutritionEditScreenState extends State<NutritionEditScreen> {
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
           errorText: _fieldErrors['omega6'],
           onChanged: (_) => _clearError('omega6'),
+        ),
+        const SizedBox(height: 6),
+        OutlinedButton.icon(
+          icon: const Icon(Icons.tune, size: 18),
+          label: const Text('Edit custom nutrients (e.g. Vitamin D)'),
+          onPressed: _saving ? null : () async {
+            await Navigator.push(context, MaterialPageRoute<bool>(
+              builder: (_) => AdminFoodCustomNutrientsScreen(foodId: record.id),
+            ));
+          },
         ),
         const Text(
           'Fat and omega-3/omega-6 are optional. A blank value is saved as '

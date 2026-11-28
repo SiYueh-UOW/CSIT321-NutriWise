@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session, selectinload
 from ..database import get_db
 from ..deps import require_admin
 from ..models import Food, FoodLog, Role, User, UserDetails
+from ..nutrient_models import NutrientDefinition
 from ..schemas import RoleOut
 from ..security import hash_password
 
@@ -1089,9 +1090,9 @@ def admin_delete_recipe_record(
 
 
 # ---------------------------------------------------------------------------
-# US#18, stage 1: truthful, read-only inventory of the nutrient fields the
-# current app can actually store and use. No arbitrary runtime nutrient
-# addition is exposed: the schema and the log/report pipelines are fixed.
+# US#18: core nutrients are fixed; optional custom definitions come from
+# the additive nutrient_definitions table. Custom definitions are NOT yet used
+# for food-log calculations, goals, or reports (Phase 2B).
 # ---------------------------------------------------------------------------
 
 class AdminNutrientOut(BaseModel):
@@ -1101,17 +1102,17 @@ class AdminNutrientOut(BaseModel):
     required: bool
     scope: str
     configurable: bool = False
+    active: bool = True
 
 
 @router.get('/nutrients', response_model=list[AdminNutrientOut])
-def admin_list_nutrients():
-    """Supported fields, not pretend database-backed dynamic configuration.
+def admin_list_nutrients(db: Session = Depends(get_db)):
+    """Fixed nutrient capabilities plus MySQL-backed custom definitions.
 
-    The five log/goal nutrients are represented in the current database.
-    Fat, carbohydrate and fibre are available in foods only: this endpoint
-    does not misrepresent them as active food-log/report nutrients.
+    Only the original fixed fields participate in food logging and reports.
+    The custom definitions returned here are metadata only until Phase 2B.
     """
-    return [
+    builtin = [
         AdminNutrientOut(id='calories', name='Calories', unit='kcal',
                          required=True, scope='Food logs and goals'),
         AdminNutrientOut(id='protein', name='Protein', unit='g',
@@ -1128,4 +1129,12 @@ def admin_list_nutrients():
                          required=False, scope='Food catalogue only'),
         AdminNutrientOut(id='fibre', name='Fibre', unit='g',
                          required=False, scope='Food catalogue only'),
+    ]
+    custom = db.scalars(select(NutrientDefinition).order_by(NutrientDefinition.nutrient_id)).all()
+    return builtin + [
+        AdminNutrientOut(
+            id=f'custom:{n.nutrient_id}', name=n.name, unit=n.unit,
+            required=False, scope='Custom definition — not tracked yet',
+            configurable=True, active=n.is_active,
+        ) for n in custom
     ]

@@ -32,6 +32,76 @@ String _dayLabel(DateTime d) {
   return '${_wd[d.weekday - 1]} ${d.day} ${_mo[d.month - 1]}';
 }
 
+String _fmtCustomAmount(double value) {
+  final text = value.toStringAsFixed(4);
+  return text.replaceFirst(RegExp(r'\.?0+$'), '');
+}
+
+/// Custom totals are only the sum of known measurements. Coverage matters.
+Widget _customNutrientCard(
+  List<ApiCustomNutrientTotal> nutrients,
+  int foodLogCount,
+) => AppCard(
+  child: Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      if (nutrients.isEmpty)
+        const Text(
+          'No custom nutrient measurements saved for this period.',
+          style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+        )
+      else ...[
+        for (var i = 0; i < nutrients.length; i++) ...[
+          if (i > 0) const Divider(height: 20, color: AppColors.cardBorder),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(nutrients[i].name,
+                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                  if (!nutrients[i].isActive)
+                    const Text('Inactive nutrient · historical value',
+                      style: TextStyle(fontSize: 11, color: AppColors.textMuted)),
+                  Text('Recorded in ${nutrients[i].recordedFoodLogs} of '
+                      '$foodLogCount food logs',
+                    style: const TextStyle(fontSize: 11, color: AppColors.textSecondary)),
+                ],
+              )),
+              const SizedBox(width: 12),
+              Text('${_fmtCustomAmount(nutrients[i].amount)} ${nutrients[i].unit}',
+                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+            ],
+          ),
+        ],
+      ],
+      const SizedBox(height: 10),
+      const Text(
+        'Totals include only foods with known values; missing values are not zero. '
+        'These nutrients do not have goal targets yet.',
+        style: TextStyle(fontSize: 11, color: AppColors.textMuted),
+      ),
+    ],
+  ),
+);
+
+class _CustomRangeSum {
+  final int nutrientId;
+  String name;
+  String unit;
+  bool isActive;
+  double amount;
+  int recordedFoodLogs;
+  _CustomRangeSum(ApiCustomNutrientTotal initial)
+      : nutrientId = initial.nutrientId,
+        name = initial.name,
+        unit = initial.unit,
+        isActive = initial.isActive,
+        amount = 0,
+        recordedFoodLogs = 0;
+}
+
 /// US#67 daily, #68 weekly, #69 monthly reports.
 /// US#70-74 calories, protein, omega-3, omega-6 and water.
 class ReportsScreen extends StatelessWidget {
@@ -145,6 +215,8 @@ class _DailyTabState extends State<_DailyTab> {
   DateTime _day = DateTime.now();
   DailyNutritionSummary? _summary;
   List<ApiFoodLog> _logs = [];
+  List<ApiCustomNutrientTotal> _customSummary = [];
+  int _foodLogCount = 0;
   bool _loading = true;
   String? _error;
   int _requestId = 0;
@@ -166,12 +238,15 @@ class _DailyTabState extends State<_DailyTab> {
     setState(() { _loading = true; _error = null; });
     try {
       final results = await Future.wait<Object>([
-        ReportsService().getSummaryForDay(accessToken: token, day: day),
+        ReportsService().getDetailedSummaryForDay(accessToken: token, day: day),
         ReportsService().getLogsForDay(accessToken: token, day: day),
       ]);
       if (!mounted || currentRequest != _requestId) return;
       setState(() {
-        _summary = results[0] as DailyNutritionSummary;
+        final detailed = results[0] as ApiDetailedSummary;
+        _summary = detailed.summary;
+        _customSummary = detailed.customNutrients;
+        _foodLogCount = detailed.foodLogCount;
         _logs = results[1] as List<ApiFoodLog>;
         _loading = false;
       });
@@ -261,6 +336,10 @@ class _DailyTabState extends State<_DailyTab> {
               ],
             ),
           ),
+          const SizedBox(height: 18),
+          const Text('ADDITIONAL NUTRIENTS', style: AppTextStyles.label),
+          const SizedBox(height: 10),
+          _customNutrientCard(_customSummary, _foodLogCount),
           const SizedBox(height: 18),
           const Text('MEAL BREAKDOWN', style: AppTextStyles.label),
           const SizedBox(height: 10),
@@ -500,6 +579,11 @@ class _RangeTabState extends State<_RangeTab> {
           ],
         )),
         const SizedBox(height: 18),
+        Text('ADDITIONAL NUTRIENTS · LAST ${widget.days} DAYS',
+          style: AppTextStyles.label),
+        const SizedBox(height: 10),
+        _customRangeCard(_days),
+        const SizedBox(height: 18),
         const Text('PERFORMANCE SUMMARY', style: AppTextStyles.label),
         const SizedBox(height: 10),
         AppCard(child: Column(
@@ -525,6 +609,60 @@ class _RangeTabState extends State<_RangeTab> {
             style: TextStyle(fontSize: 10, color: AppColors.textMuted)),
       ],
     );
+  }
+
+  Widget _customRangeCard(List<ApiDayTotals> days) {
+    final foodLogCount = days.fold<int>(0, (total, day) => total + day.foodLogCount);
+    final combined = <int, _CustomRangeSum>{};
+    for (final day in days) {
+      for (final nutrient in day.customNutrients) {
+        final entry = combined.putIfAbsent(
+          nutrient.nutrientId, () => _CustomRangeSum(nutrient),
+        );
+        entry.amount += nutrient.amount;
+        entry.recordedFoodLogs += nutrient.recordedFoodLogs;
+        entry.name = nutrient.name;
+        entry.unit = nutrient.unit;
+        entry.isActive = nutrient.isActive;
+      }
+    }
+    final items = combined.values.toList()
+      ..sort((a, b) => a.name.compareTo(b.name));
+    return AppCard(child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (items.isEmpty)
+          const Text('No custom nutrient measurements saved for this period.',
+              style: TextStyle(fontSize: 12, color: AppColors.textSecondary))
+        else
+          for (var i = 0; i < items.length; i++) ...[
+            if (i > 0) const Divider(height: 20, color: AppColors.cardBorder),
+            Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Expanded(child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(items[i].name, style: const TextStyle(
+                      fontSize: 13, fontWeight: FontWeight.w600)),
+                  if (!items[i].isActive)
+                    const Text('Inactive nutrient · historical values',
+                        style: TextStyle(fontSize: 11, color: AppColors.textMuted)),
+                  Text('Recorded in ${items[i].recordedFoodLogs} of '
+                       '$foodLogCount food logs',
+                    style: const TextStyle(fontSize: 11,
+                        color: AppColors.textSecondary)),
+                ],
+              )),
+              const SizedBox(width: 12),
+              Text('${_fmtCustomAmount(items[i].amount)} ${items[i].unit}',
+                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+            ]),
+          ],
+        const SizedBox(height: 10),
+        const Text('Totals use recorded values only. Unmeasured nutrients '
+          'are not assumed to be zero.',
+          style: TextStyle(fontSize: 11, color: AppColors.textMuted)),
+      ],
+    ));
   }
 
   Widget _stat(String label, String value, IconData icon) => Row(
