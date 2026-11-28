@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from ..database import get_db
 from ..deps import require_admin
-from ..models import Role, User, UserDetails
+from ..models import Food, FoodLog, Role, User, UserDetails
 from ..schemas import RoleOut
 from ..security import hash_password
 
@@ -238,13 +238,86 @@ def admin_dashboard(db: Session = Depends(get_db)):
     )
 
 
+# -------------------- Admin System Activity (US#16) --------------------
+# Reads ACTUAL database audit events. This does not infer historical events or
+# fabricate failed logins / external API errors that have not been recorded.
+
+class AdminSystemActivityOut(BaseModel):
+    id: int
+    actor_user_id: int | None = None
+    action: str
+    entity_type: str | None = None
+    entity_id: int | None = None
+    description: str | None = None
+    created_at: datetime | None = None
+
+
+class AdminSystemActivityPage(BaseModel):
+    items: list[AdminSystemActivityOut]
+    total: int
+    limit: int
+    offset: int
+
+
+def _audit_change(
+    db: Session, admin: User, action: str, entity_type: str,
+    entity_id: int, description: str,
+) -> None:
+    """Write the audit event in the SAME transaction as the change.
+
+    A failure to write the event rolls back the associated data modification.
+    No passwords, tokens, dates of birth or nutritional measurements are logged.
+    """
+    db.execute(text("""
+        INSERT INTO audit_logs (user_id, action, entity_type, entity_id, description)
+        VALUES (:actor, :action, :type, :entity, :description)
+    """), {
+        'actor': admin.user_id, 'action': action, 'type': entity_type,
+        'entity': entity_id, 'description': description,
+    })
+
+
+@router.get('/system-activity', response_model=AdminSystemActivityPage)
+def admin_system_activity(
+    q: str | None = Query(default=None, max_length=100),
+    limit: int = Query(default=30, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    db: Session = Depends(get_db),
+):
+    """View recorded audit events, newest first, with search and pagination.
+
+    The audit_logs table is part of the existing schema. The list may be empty
+    until a write operation produces an audit event after this update.
+    """
+    filters: list[str] = []
+    params: dict[str, object] = {'limit': limit, 'offset': offset}
+    if q and q.strip():
+        filters.append("""(LOWER(action) LIKE :query OR LOWER(COALESCE(entity_type, '')) LIKE :query OR LOWER(COALESCE(description, '')) LIKE :query)""")
+        params['query'] = f'%{q.strip().lower()}%'
+    where = (' WHERE ' + ' AND '.join(filters)) if filters else ''
+    total = db.scalar(text('SELECT COUNT(*) FROM audit_logs' + where), params) or 0
+    rows = db.execute(text("""
+        SELECT audit_log_id AS id, user_id AS actor_user_id,
+               action, entity_type, entity_id, description, created_at
+        FROM audit_logs
+    """ + where + " ORDER BY created_at DESC, audit_log_id DESC LIMIT :limit OFFSET :offset"),
+        params).mappings().all()
+    return AdminSystemActivityPage(
+        items=[AdminSystemActivityOut(**dict(row)) for row in rows],
+        total=total, limit=limit, offset=offset,
+    )
+
+
 @router.get("/users/{user_id}", response_model=AdminUserOut)
 def get_user(user_id: int, db: Session = Depends(get_db)):
     return _to_user_out(_lookup_user(db, user_id))
 
 
 @router.post("/users", response_model=AdminUserOut, status_code=status.HTTP_201_CREATED)
-def create_user(body: AdminCreateUserIn, db: Session = Depends(get_db)):
+def create_user(
+    body: AdminCreateUserIn, db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
     """UA-03: create a user with hashed password and database-defined role."""
     email = str(body.email).strip().lower()
     name = body.full_name.strip()
@@ -260,6 +333,13 @@ def create_user(body: AdminCreateUserIn, db: Session = Depends(get_db)):
     user = User(email=email, password_hash=hash_password(body.password), role_id=body.role_id)
     user.details = UserDetails(display_name=name)
     db.add(user)
+    try:
+        db.flush()  # Assign the new ID before the audit row is written.
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(status.HTTP_409_CONFLICT, 'Could not create account due to conflicting data') from exc
+    _audit_change(db, admin, 'ADMIN_USER_CREATED', 'user', user.user_id,
+                  f'User account #{user.user_id} created')
     _commit(db)
     db.refresh(user)
     return _to_user_out(user)
@@ -308,6 +388,8 @@ def update_user(
             user.role = role
 
     db.add(user)
+    _audit_change(db, admin, 'ADMIN_USER_UPDATED', 'user', user.user_id,
+                  f'User account #{user.user_id} updated')
     _commit(db)
     db.refresh(user)
     return _to_user_out(user)
@@ -333,13 +415,18 @@ def suspend_user(
         user.suspended_at = datetime.now()
     user.suspension_reason = body.reason.strip() or None
     db.add(user)
+    _audit_change(db, admin, 'ADMIN_USER_SUSPENDED', 'user', user.user_id,
+                  f'User account #{user.user_id} suspended')
     _commit(db)
     db.refresh(user)
     return _to_user_out(user)
 
 
 @router.post("/users/{user_id}/reactivate", response_model=AdminUserOut)
-def reactivate_user(user_id: int, db: Session = Depends(get_db)):
+def reactivate_user(
+    user_id: int, db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
     """UA-07: restore an account only if its assigned role is active."""
     user = _lookup_user(db, user_id)
     if user.role.status != "ACTIVE":
@@ -348,6 +435,8 @@ def reactivate_user(user_id: int, db: Session = Depends(get_db)):
     user.suspension_reason = None
     user.suspended_at = None
     db.add(user)
+    _audit_change(db, admin, 'ADMIN_USER_REACTIVATED', 'user', user.user_id,
+                  f'User account #{user.user_id} reactivated')
     _commit(db)
     db.refresh(user)
     return _to_user_out(user)
@@ -365,6 +454,8 @@ def delete_user(
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Cannot delete your own admin account")
     _ensure_not_last_admin(db, user)
     db.delete(user)
+    _audit_change(db, admin, 'ADMIN_USER_DELETED', 'user', user_id,
+                  f'User account #{user_id} deleted')
     _commit(db)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -537,7 +628,10 @@ class AdminCreateProfileIn(BaseModel):
 
 
 @router.post('/profiles', response_model=AdminProfileOut, status_code=status.HTTP_201_CREATED)
-def create_user_profile(body: AdminCreateProfileIn, db: Session = Depends(get_db)):
+def create_user_profile(
+    body: AdminCreateProfileIn, db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
     """Initialize personal details of an existing account; never create a USER here."""
     name = body.full_name.strip()
     if not name:
@@ -562,6 +656,8 @@ def create_user_profile(body: AdminCreateProfileIn, db: Session = Depends(get_db
     user.details.height_cm = body.height_cm
     user.details.weight_kg = body.weight_kg
     db.add(user)
+    _audit_change(db, admin, 'ADMIN_PROFILE_CREATED', 'user_profile', user.user_id,
+                  f'Profile for user #{user.user_id} created')
     _commit(db)
     db.refresh(user)
     return _profile_out(user)
@@ -584,6 +680,7 @@ def update_user_profile(
     user_id: int,
     body: AdminUpdateProfileIn,
     db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
 ):
     """US#5: admin edits an existing USER's profile and sees fresh BMI/age."""
     fields = body.model_fields_set
@@ -609,6 +706,426 @@ def update_user_profile(
     if 'weight_kg' in fields:
         user.details.weight_kg = body.weight_kg
 
+    _audit_change(db, admin, 'ADMIN_PROFILE_UPDATED', 'user_profile', user.user_id,
+                  f'Profile for user #{user.user_id} updated')
     _commit(db)
     db.refresh(user)
     return _profile_out(user)
+
+
+# -------------------- Admin Food Records (US#13) --------------------
+# Foods have API/MANUAL/ADMIN source values but *no* verification/flag status
+# column in the existing schema. Never generate fictional review statuses.
+
+
+class AdminFoodRecordOut(BaseModel):
+    id: int
+    name: str
+    brand: str | None = None
+    source: str
+    default_serving_size: Decimal
+    serving_unit: str
+    calories_kcal: Decimal
+    protein_g: Decimal
+    fat_g: Decimal | None = None
+    omega3_g: Decimal | None = None
+    omega6_g: Decimal | None = None
+
+
+class AdminFoodRecordsPage(BaseModel):
+    items: list[AdminFoodRecordOut]
+    total: int
+    limit: int
+    offset: int
+
+
+class AdminUpdateFoodIn(BaseModel):
+    # The backend's original foods table has no flag or verification column.
+    name: str | None = Field(default=None, min_length=1, max_length=255)
+    calories_kcal: Decimal | None = Field(
+        default=None, ge=0, max_digits=10, decimal_places=2)
+    protein_g: Decimal | None = Field(
+        default=None, ge=0, max_digits=10, decimal_places=3)
+    fat_g: Decimal | None = Field(
+        default=None, ge=0, max_digits=10, decimal_places=3)
+    omega3_g: Decimal | None = Field(
+        default=None, ge=0, max_digits=10, decimal_places=3)
+    omega6_g: Decimal | None = Field(
+        default=None, ge=0, max_digits=10, decimal_places=3)
+
+
+def _food_out(food: Food) -> AdminFoodRecordOut:
+    return AdminFoodRecordOut(
+        id=food.food_id,
+        name=food.name,
+        brand=food.brand,
+        source=food.source,
+        default_serving_size=food.default_serving_size,
+        serving_unit=food.serving_unit,
+        calories_kcal=food.calories_kcal,
+        protein_g=food.protein_g,
+        fat_g=food.fat_g,
+        omega3_g=food.omega3_g,
+        omega6_g=food.omega6_g,
+    )
+
+
+def _get_food_for_admin(db: Session, food_id: int) -> Food:
+    food = db.get(Food, food_id)
+    if food is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, 'Food record not found')
+    return food
+
+
+@router.get('/food-records', response_model=AdminFoodRecordsPage)
+def admin_list_food_records(
+    q: str | None = Query(default=None, max_length=100),
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    db: Session = Depends(get_db),
+):
+    """Search actual stored foods and return an accurate total count."""
+    filters = []
+    if q and q.strip():
+        term = f"%{q.strip().lower()}%"
+        filters.append(or_(
+            func.lower(Food.name).like(term),
+            func.lower(func.coalesce(Food.brand, '')).like(term),
+            func.lower(Food.source).like(term),
+        ))
+    base = select(Food)
+    if filters:
+        base = base.where(*filters)
+    total = db.scalar(
+        select(func.count(Food.food_id)).where(*filters)
+    ) or 0
+    foods = db.scalars(
+        base.order_by(Food.food_id.desc()).offset(offset).limit(limit)
+    ).all()
+    return AdminFoodRecordsPage(
+        items=[_food_out(food) for food in foods],
+        total=total, limit=limit, offset=offset,
+    )
+
+
+@router.get('/food-records/{food_id}', response_model=AdminFoodRecordOut)
+def admin_get_food_record(food_id: int, db: Session = Depends(get_db)):
+    return _food_out(_get_food_for_admin(db, food_id))
+
+
+@router.patch('/food-records/{food_id}', response_model=AdminFoodRecordOut)
+def admin_update_food_record(
+    food_id: int, body: AdminUpdateFoodIn,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    """Correct a food's values for *future* log snapshots.
+
+    Historical food_logs have their own saved nutrient values; they are not
+    retroactively changed by an edit to a food catalog entry.
+    """
+    fields = body.model_fields_set
+    if not fields:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
+                            'Provide at least one food field to update')
+    food = _get_food_for_admin(db, food_id)
+    for field in fields:
+        value = getattr(body, field)
+        if field in {'name', 'calories_kcal', 'protein_g'} and value is None:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
+                                f'{field} cannot be null')
+        if field == 'name':
+            value = value.strip()
+            if not value:
+                raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
+                                    'Food name cannot be blank')
+        setattr(food, field, value)
+    _audit_change(db, admin, 'ADMIN_FOOD_UPDATED', 'food', food_id,
+                  f'Food record #{food_id} updated')
+    _commit(db)
+    db.refresh(food)
+    return _food_out(food)
+
+
+@router.delete('/food-records/{food_id}', status_code=status.HTTP_204_NO_CONTENT)
+def admin_delete_food_record(
+    food_id: int, db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    """Delete only unused foods; preserve existing logs and recipe ingredients.
+
+    food_logs use ON DELETE SET NULL in MySQL, but removing their catalog food
+    could make historical entries harder to interpret. Reject if any logs exist.
+    recipe_ingredients use ON DELETE RESTRICT; detect those too for clear errors.
+    """
+    food = _get_food_for_admin(db, food_id)
+    log_count = db.scalar(
+        select(func.count(FoodLog.food_log_id)).where(FoodLog.food_id == food_id)
+    ) or 0
+    if log_count:
+        raise HTTPException(status.HTTP_409_CONFLICT,
+                            'This food is used in saved food logs and cannot be deleted.')
+    recipe_count = db.scalar(text(
+        'SELECT COUNT(*) FROM recipe_ingredients WHERE food_id = :food_id'
+    ), {'food_id': food_id}) or 0
+    if recipe_count:
+        raise HTTPException(status.HTTP_409_CONFLICT,
+                            'This food is used by recipes and cannot be deleted.')
+    db.delete(food)
+    _audit_change(db, admin, 'ADMIN_FOOD_DELETED', 'food', food_id,
+                  f'Food record #{food_id} deleted')
+    _commit(db)  # Also converts foreign-key races to HTTP 409.
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+# ---------------------------------------------------------------------------
+# US#14 - Recipe catalogue management (separate from /recipes, which is
+# restricted to a user's own authored recipes).
+#
+# Important: "allergen_review_status" is not a Flagged/Approved moderation
+# queue. Neither this list nor the edit form asserts a recipe is allergen-safe.
+# Ingredients are linked foods. Metadata editing below intentionally does NOT
+# edit those links or directly overwrite stored/calculated nutrient totals.
+# ---------------------------------------------------------------------------
+
+class AdminRecipeIngredientOut(BaseModel):
+    food_id: int
+    food_name: str
+    quantity: float
+    unit: str
+
+
+class AdminRecipeRecordOut(BaseModel):
+    id: int
+    name: str
+    description: str | None = None
+    instructions: str | None = None
+    servings: int
+    source: str
+    submitted_by: str | None = None
+    submitter_email: str | None = None
+    allergen_review_status: str
+    calories_kcal: float
+    protein_g: float
+    omega3_g: float | None = None
+    omega6_g: float | None = None
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+    ingredients: list[AdminRecipeIngredientOut]
+
+
+class AdminRecipeRecordsPage(BaseModel):
+    items: list[AdminRecipeRecordOut]
+    total: int
+    limit: int
+    offset: int
+
+
+class AdminUpdateRecipeIn(BaseModel):
+    # Ingredient links are not plain text: a future dedicated ingredient editor
+    # must validate linked foods, serving units and recalculate ALL nutrients.
+    name: str | None = Field(default=None, min_length=1, max_length=255)
+    description: str | None = Field(default=None, max_length=5000)
+    instructions: str | None = Field(default=None, max_length=16000)
+    servings: int | None = Field(default=None, ge=1, le=100)
+
+    model_config = {"extra": "forbid"}
+
+
+def _recipe_query():
+    return """
+      SELECT r.recipe_id AS id, r.name, r.description, r.instructions,
+             r.servings, r.source, r.allergen_review_status,
+             r.calories_kcal, r.protein_g, r.omega3_g, r.omega6_g,
+             r.created_at, r.updated_at,
+             CASE WHEN r.user_id IS NULL THEN NULL
+               ELSE COALESCE(NULLIF(ud.display_name, ''), u.email) END AS submitted_by,
+             u.email AS submitter_email
+        FROM recipes r
+        LEFT JOIN users u ON u.user_id = r.user_id
+        LEFT JOIN user_details ud ON ud.user_id = r.user_id
+    """
+
+
+def _admin_recipe_ingredients(db: Session, recipe_ids: list[int]) -> dict[int, list[AdminRecipeIngredientOut]]:
+    if not recipe_ids:
+        return {}
+    args = {f'rid_{i}': rid for i, rid in enumerate(recipe_ids)}
+    slots = ', '.join(':' + name for name in args)
+    rows = db.execute(text(f"""
+        SELECT ri.recipe_id, ri.food_id, f.name AS food_name, ri.quantity, ri.unit
+          FROM recipe_ingredients ri
+          JOIN foods f ON f.food_id = ri.food_id
+         WHERE ri.recipe_id IN ({slots})
+         ORDER BY ri.recipe_id, ri.recipe_ingredient_id
+    """), args).mappings().all()
+    result: dict[int, list[AdminRecipeIngredientOut]] = {}
+    for row in rows:
+        result.setdefault(int(row['recipe_id']), []).append(
+            AdminRecipeIngredientOut(
+                food_id=int(row['food_id']), food_name=row['food_name'],
+                quantity=float(row['quantity']), unit=row['unit'],
+            )
+        )
+    return result
+
+
+def _recipe_outputs(db: Session, rows) -> list[AdminRecipeRecordOut]:
+    ingredients = _admin_recipe_ingredients(db, [int(row['id']) for row in rows])
+    return [AdminRecipeRecordOut(
+        **dict(row), ingredients=ingredients.get(int(row['id']), [])
+    ) for row in rows]
+
+
+@router.get('/recipe-records', response_model=AdminRecipeRecordsPage)
+def admin_list_recipe_records(
+    q: str | None = Query(default=None, max_length=100),
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    db: Session = Depends(get_db),
+):
+    """Admin-only, searchable, paginated recipe catalogue (no invented flags)."""
+    where = ''
+    args: dict = {'limit': limit, 'offset': offset}
+    if q and q.strip():
+        where = """ WHERE (
+            LOWER(r.name) LIKE :term OR LOWER(COALESCE(r.description, '')) LIKE :term
+            OR LOWER(r.source) LIKE :term OR LOWER(COALESCE(u.email, '')) LIKE :term
+            OR LOWER(COALESCE(ud.display_name, '')) LIKE :term
+        )"""
+        args['term'] = f'%{q.strip().lower()}%'
+
+    count_query = """
+        SELECT COUNT(*) FROM recipes r
+        LEFT JOIN users u ON u.user_id = r.user_id
+        LEFT JOIN user_details ud ON ud.user_id = r.user_id
+    """ + where
+    total = db.scalar(text(count_query), args) or 0
+    query = _recipe_query() + where + ' ORDER BY r.recipe_id DESC LIMIT :limit OFFSET :offset'
+    rows = db.execute(text(query), args).mappings().all()
+    return AdminRecipeRecordsPage(
+        items=_recipe_outputs(db, rows), total=int(total),
+        limit=limit, offset=offset,
+    )
+
+
+def _admin_get_recipe(db: Session, recipe_id: int) -> AdminRecipeRecordOut:
+    if recipe_id < 1:
+        raise HTTPException(422, 'Recipe ID must be positive')
+    row = db.execute(text(
+        _recipe_query() + ' WHERE r.recipe_id = :rid'
+    ), {'rid': recipe_id}).mappings().first()
+    if row is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, 'Recipe record not found')
+    return _recipe_outputs(db, [row])[0]
+
+
+@router.get('/recipe-records/{recipe_id}', response_model=AdminRecipeRecordOut)
+def admin_get_recipe_record(recipe_id: int, db: Session = Depends(get_db)):
+    return _admin_get_recipe(db, recipe_id)
+
+
+@router.patch('/recipe-records/{recipe_id}', response_model=AdminRecipeRecordOut)
+def admin_update_recipe_record(
+    recipe_id: int, body: AdminUpdateRecipeIn,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    """Metadata corrections only. Keep linked foods and nutrient totals intact."""
+    _admin_get_recipe(db, recipe_id)
+    fields = body.model_fields_set
+    if not fields:
+        raise HTTPException(422, 'Provide at least one recipe field')
+    values = {'rid': recipe_id}
+    setters = []
+    for field in sorted(fields):
+        value = getattr(body, field)
+        if value is None:
+            raise HTTPException(422, f'{field} cannot be null')
+        if isinstance(value, str):
+            value = value.strip()
+            if field == 'name' and not value:
+                raise HTTPException(422, 'Recipe name cannot be blank')
+        values[field] = value
+        setters.append(f'{field} = :{field}')
+    try:
+        db.execute(text(
+            'UPDATE recipes SET ' + ', '.join(setters)
+            + ' WHERE recipe_id = :rid'
+        ), values)
+        _audit_change(db, admin, 'ADMIN_RECIPE_UPDATED', 'recipe', recipe_id,
+                      f'Recipe record #{recipe_id} updated')
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(409, 'Could not update this recipe record') from exc
+    except Exception:
+        db.rollback()
+        raise
+    return _admin_get_recipe(db, recipe_id)
+
+
+@router.delete('/recipe-records/{recipe_id}', status_code=status.HTTP_204_NO_CONTENT)
+def admin_delete_recipe_record(
+    recipe_id: int, db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    """Hard delete with DB-defined cascades for ingredients, diets, allergens,
+    and users' saved favourites. UI must ask for explicit confirmation.
+    """
+    _admin_get_recipe(db, recipe_id)
+    try:
+        db.execute(text('DELETE FROM recipes WHERE recipe_id = :rid'), {'rid': recipe_id})
+        _audit_change(db, admin, 'ADMIN_RECIPE_DELETED', 'recipe', recipe_id,
+                      f'Recipe record #{recipe_id} deleted')
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(409, 'This recipe is referenced by records that prevent deletion') from exc
+    except Exception:
+        db.rollback()
+        raise
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+# ---------------------------------------------------------------------------
+# US#18, stage 1: truthful, read-only inventory of the nutrient fields the
+# current app can actually store and use. No arbitrary runtime nutrient
+# addition is exposed: the schema and the log/report pipelines are fixed.
+# ---------------------------------------------------------------------------
+
+class AdminNutrientOut(BaseModel):
+    id: str
+    name: str
+    unit: str
+    required: bool
+    scope: str
+    configurable: bool = False
+
+
+@router.get('/nutrients', response_model=list[AdminNutrientOut])
+def admin_list_nutrients():
+    """Supported fields, not pretend database-backed dynamic configuration.
+
+    The five log/goal nutrients are represented in the current database.
+    Fat, carbohydrate and fibre are available in foods only: this endpoint
+    does not misrepresent them as active food-log/report nutrients.
+    """
+    return [
+        AdminNutrientOut(id='calories', name='Calories', unit='kcal',
+                         required=True, scope='Food logs and goals'),
+        AdminNutrientOut(id='protein', name='Protein', unit='g',
+                         required=True, scope='Food logs and goals'),
+        AdminNutrientOut(id='omega3', name='Omega-3', unit='g',
+                         required=False, scope='Food logs and goals'),
+        AdminNutrientOut(id='omega6', name='Omega-6', unit='g',
+                         required=False, scope='Food logs and goals'),
+        AdminNutrientOut(id='water', name='Water', unit='ml',
+                         required=True, scope='Water logs and goals'),
+        AdminNutrientOut(id='fat', name='Fat', unit='g',
+                         required=False, scope='Food catalogue only'),
+        AdminNutrientOut(id='carbohydrates', name='Carbohydrates', unit='g',
+                         required=False, scope='Food catalogue only'),
+        AdminNutrientOut(id='fibre', name='Fibre', unit='g',
+                         required=False, scope='Food catalogue only'),
+    ]

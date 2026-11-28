@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../../auth/auth_state.dart';
 import '../../models/app_models.dart';
 import '../../services/admin_profiles_service.dart';
+import '../../services/admin_account_management_service.dart';
 import '../../theme.dart';
 
 /// Real MySQL profile details with administrator-only editing.
@@ -16,6 +17,8 @@ class UserProfileDetailScreen extends StatefulWidget {
 
 class _UserProfileDetailScreenState extends State<UserProfileDetailScreen> {
   final _service = AdminProfilesService();
+  final _accountsService = AdminAccountManagementService();
+  bool _changingStatus = false;
   bool _loading = true;
   bool _started = false;
   String? _error;
@@ -72,10 +75,73 @@ class _UserProfileDetailScreenState extends State<UserProfileDetailScreen> {
     if (mounted && updated == true) await _load();
   }
 
-  void _notIntegrated(String action) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text('$action will be connected to MySQL in the next step.'),
-    ));
+  Future<void> _openSuspend() async {
+    final profile = _profile;
+    if (profile == null || _changingStatus ||
+        profile.accountStatus.toUpperCase() != 'ACTIVE') return;
+    final suspended = await Navigator.pushNamed(
+      context,
+      '/user-profile-suspend',
+      arguments: profile.toRouteProfile(),
+    );
+    if (!mounted) return;
+    if (suspended == true) {
+      await _load();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('User account suspended. The profile details are preserved.'),
+      ));
+    }
+  }
+
+  Future<void> _reactivate() async {
+    final profile = _profile;
+    if (profile == null || _changingStatus ||
+        profile.accountStatus.toUpperCase() != 'SUSPENDED') return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Reactivate account?'),
+        content: Text('Restore login and API access for ${profile.displayName} '
+            '(${profile.email})? Their saved profile information will remain unchanged.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Reactivate'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || confirmed != true) return;
+    final token = context.read<AuthState>().accessToken;
+    if (token == null || token.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Please log in with an administrator account.'),
+      ));
+      return;
+    }
+    setState(() => _changingStatus = true);
+    try {
+      await _accountsService.reactivateUser(token, profile.userId);
+      if (!mounted) return;
+      await _load();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('User account reactivated.'),
+      ));
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('Unable to reactivate account: '
+            '${error.toString().replaceFirst('Exception: ', '')}'),
+      ));
+    } finally {
+      if (mounted) setState(() => _changingStatus = false);
+    }
   }
 
   String _number(double? value, String suffix) {
@@ -101,7 +167,7 @@ class _UserProfileDetailScreenState extends State<UserProfileDetailScreen> {
           IconButton(
             tooltip: 'Edit profile',
             icon: const Icon(Icons.edit_outlined, color: AppColors.textPrimary),
-            onPressed: _openEdit,
+            onPressed: _changingStatus ? null : _openEdit,
           ),
         ],
       ),
@@ -140,16 +206,40 @@ class _UserProfileDetailScreenState extends State<UserProfileDetailScreen> {
                             ]),
                           ),
                           const SizedBox(height: 32),
-                          SizedBox(height: 50, child: OutlinedButton.icon(
-                            onPressed: () => _notIntegrated('Suspending profiles'),
-                            icon: const Icon(Icons.block, size: 18, color: AppColors.orange),
-                            label: const Text('Suspend profile', style: TextStyle(
-                              color: AppColors.orange, fontWeight: FontWeight.w600)),
-                            style: OutlinedButton.styleFrom(
-                              side: const BorderSide(color: AppColors.orange),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                            ),
-                          )),
+                          if (_changingStatus)
+                            const Center(child: CircularProgressIndicator()),
+                          if (p.accountStatus.toUpperCase() == 'ACTIVE')
+                            SizedBox(height: 50, child: OutlinedButton.icon(
+                              onPressed: _changingStatus ? null : _openSuspend,
+                              icon: const Icon(Icons.block, size: 18,
+                                  color: AppColors.orange),
+                              label: const Text('Suspend profile', style: TextStyle(
+                                color: AppColors.orange, fontWeight: FontWeight.w600)),
+                              style: OutlinedButton.styleFrom(
+                                side: const BorderSide(color: AppColors.orange),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(12)),
+                              ),
+                            )),
+                          if (p.accountStatus.toUpperCase() == 'SUSPENDED')
+                            SizedBox(height: 50, child: OutlinedButton.icon(
+                              onPressed: _changingStatus ? null : _reactivate,
+                              icon: const Icon(Icons.check_circle_outline,
+                                  size: 18, color: AppColors.green),
+                              label: const Text('Reactivate profile', style: TextStyle(
+                                color: AppColors.green, fontWeight: FontWeight.w600)),
+                              style: OutlinedButton.styleFrom(
+                                side: const BorderSide(color: AppColors.green),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(12)),
+                              ),
+                            )),
+                          const SizedBox(height: 10),
+                          const Text('Suspending a profile changes the linked user '
+                              'account status, not the saved profile data.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(fontSize: 11,
+                                color: AppColors.textMuted)),
                         ],
                       ),
                     ),
