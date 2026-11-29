@@ -1,3 +1,4 @@
+import '../config/api_config.dart';
 
 import 'dart:convert';
 
@@ -23,7 +24,7 @@ class AuthState extends ChangeNotifier {
 
   // FastAPI running locally on your computer.
   // This URL is for testing Flutter in Chrome.
-  static const String baseUrl = 'http://127.0.0.1:8000';
+  static const String baseUrl = ApiConfig.baseUrl;
 
   bool get isLoggedIn => role != null && accessToken != null;
 

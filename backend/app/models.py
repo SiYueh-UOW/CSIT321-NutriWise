@@ -56,6 +56,8 @@ class User(Base):
     user_id: Mapped[int] = mapped_column(BigInt, primary_key=True, autoincrement=True)
     email: Mapped[str] = mapped_column(String(255), unique=True)
     password_hash: Mapped[str] = mapped_column(String(255))
+    # Incremented whenever credentials are changed to revoke older JWTs.
+    token_version: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
     role_id: Mapped[int] = mapped_column(Integer, ForeignKey("roles.role_id"))
     account_status: Mapped[str] = mapped_column(
         Enum("ACTIVE", "SUSPENDED", name="account_status"), default="ACTIVE", server_default="ACTIVE")

@@ -29,6 +29,20 @@ def get_current_user(
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Account no longer exists")
     if user.account_status != "ACTIVE" or user.role.status != "ACTIVE":
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Account suspended")
+
+    # Existing JWTs issued before this migration have no token_version claim,
+    # so they are version 0 until the user changes their password. The first
+    # password change increments the DB version and revokes all older tokens.
+    token_version = payload.get("token_version", 0)
+    if (type(token_version) is not int or token_version < 0
+            or token_version != user.token_version):
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED,
+                            "Session expired. Please sign in again")
+
+    # Avoid retaining elevated access if an admin changes a user's role.
+    if payload.get("access") != user.role.access_type:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED,
+                            "Account permissions changed. Please sign in again")
     return user
 
 

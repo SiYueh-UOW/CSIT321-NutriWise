@@ -2,6 +2,7 @@ from datetime import date
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -9,6 +10,7 @@ from ..database import get_db
 from ..deps import require_user
 from ..models import Allergen, DietaryPreference, NutritionGoal, User, UserDetails
 from ..schemas import GoalsIn, GoalsOut, ProfileIn, ProfileOut
+from ..security import hash_password, verify_password
 from ..timeutil import local_today
 
 router = APIRouter(prefix="/me", tags=["me"], dependencies=[Depends(require_user)])
@@ -23,8 +25,14 @@ def _profile_out(user: User) -> ProfileOut:
     h = _f(d.height_cm) if d else None
     w = _f(d.weight_kg) if d else None
     bmi = round(w / ((h / 100) ** 2), 1) if h and w else None  # computed, never stored (US#23)
+    dob = d.date_of_birth if d else None
+    age = None
+    if dob is not None:
+        today = local_today()
+        age = today.year - dob.year - ((today.month, today.day) < (dob.month, dob.day))
     return ProfileOut(email=user.email, display_name=d.display_name if d else None,
-                      height_cm=h, weight_kg=w, bmi=bmi)
+                      height_cm=h, weight_kg=w, bmi=bmi,
+                      date_of_birth=dob, age_years=age)
 
 
 @router.get("/profile", response_model=ProfileOut)
@@ -38,14 +46,60 @@ def update_profile(body: ProfileIn, db: Session = Depends(get_db), user: User = 
     if user.details is None:
         user.details = UserDetails()
     data = body.model_dump(exclude_unset=True)
-    if "display_name" in data and data["display_name"] is not None:
-        user.details.display_name = data["display_name"]
+    if "display_name" in data:
+        name = data["display_name"]
+        if name is not None:
+            name = name.strip()
+            if not name:
+                raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
+                                    "Display name cannot be blank")
+        user.details.display_name = name
+    if "date_of_birth" in data:
+        dob = data["date_of_birth"]
+        if dob is not None:
+            today = local_today()
+            years = today.year - dob.year - ((today.month, today.day) < (dob.month, dob.day))
+            if dob > today or years > 120:
+                raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
+                                    "Date of birth must not be in the future or over 120 years ago")
+        user.details.date_of_birth = dob
     if "height_cm" in data:
         user.details.height_cm = data["height_cm"]
     if "weight_kg" in data:
         user.details.weight_kg = data["weight_kg"]
     db.commit()
     return _profile_out(user)
+
+
+class ChangePasswordIn(BaseModel):
+    current_password: str = Field(min_length=1)
+    new_password: str = Field(min_length=8, max_length=128)
+
+
+@router.post("/change-password", status_code=status.HTTP_204_NO_CONTENT)
+def change_password(
+    body: ChangePasswordIn,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_user),
+):
+    """Change the signed-in user's password after verifying the old one.
+
+    Do not include either password in API responses, audit descriptions, or
+    log messages. Changing the password increments token_version, immediately
+    revoking existing sessions on all devices. Flutter clears its local token.
+    """
+    if not verify_password(body.current_password, user.password_hash):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Current password is incorrect")
+    if len(body.new_password.encode("utf-8")) > 72:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
+                            "New password exceeds the supported 72-byte limit")
+    if verify_password(body.new_password, user.password_hash):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                            "New password must differ from the current password")
+    user.password_hash = hash_password(body.new_password)
+    user.token_version += 1
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.delete("", status_code=status.HTTP_204_NO_CONTENT)

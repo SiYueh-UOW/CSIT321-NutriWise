@@ -1,3 +1,4 @@
+import '../config/api_config.dart';
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
@@ -49,7 +50,7 @@ class ApiFoodLog {
 }
 
 class FoodLogService {
-  static const String baseUrl = 'http://127.0.0.1:8000';
+  static const String baseUrl = ApiConfig.baseUrl;
 
   /// Existing POST: create a food log in MySQL through FastAPI.
   Future<Map<String, dynamic>> createFoodLog({

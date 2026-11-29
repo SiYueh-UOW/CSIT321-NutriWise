@@ -158,25 +158,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   Future<void> _confirmDelete() async {
-    // Do not pretend the account was deleted by simply logging out.
-    // DELETE /me also deletes food logs, goals and personal information.
-    await showDialog<void>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Account deletion not connected'),
-        content: const Text(
-          'Deleting an account also permanently deletes its saved food logs '
-          'and goals. We will connect and test this separately. '
-          'Your account has not been deleted.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('OK'),
-          ),
-        ],
-      ),
-    );
+    // Go to the dedicated account deletion screen. It requests confirmation
+    // and only signs out after FastAPI confirms DELETE /me succeeded.
+    await Navigator.pushNamed(context, '/profile-delete');
   }
 
   String _bmiCategory(double? bmi) {
@@ -307,8 +291,21 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                   fontWeight: FontWeight.w700,
                                 ),
                               ),
+                              if (profile['age_years'] != null) ...[
+                                const SizedBox(height: 5),
+                                Text('Age: ${profile['age_years']} years',
+                                  style: const TextStyle(fontSize: 11, color: AppColors.textSecondary)),
+                              ],
                             ],
                           ),
+                        ),
+                        IconButton(
+                          tooltip: 'Edit profile',
+                          icon: const Icon(Icons.edit_outlined, color: AppColors.green),
+                          onPressed: _saving ? null : () async {
+                            final saved = await Navigator.pushNamed(context, '/profile-edit');
+                            if (mounted && saved == true) await _loadSavedData();
+                          },
                         ),
                       ],
                     ),

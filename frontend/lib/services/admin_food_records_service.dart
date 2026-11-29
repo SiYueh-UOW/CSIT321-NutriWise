@@ -1,3 +1,4 @@
+import '../config/api_config.dart';
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
@@ -104,7 +105,7 @@ class AdminFoodRecordsPage {
 }
 
 class AdminFoodRecordsService {
-  static const String baseUrl = 'http://127.0.0.1:8000';
+  static const String baseUrl = ApiConfig.baseUrl;
 
   Map<String, String> _headers(String token) => {
         'Authorization': 'Bearer $token',

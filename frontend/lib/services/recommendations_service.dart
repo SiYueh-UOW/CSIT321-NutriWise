@@ -1,6 +1,9 @@
+import '../config/api_config.dart';
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
+
+import '../models/custom_recipe_nutrient.dart';
 
 /// Details for a database recipe ingredient.
 class RecommendationIngredient {
@@ -42,6 +45,7 @@ class RecommendedRecipe {
   final List<String> allergens;
   final List<String> diets;
   final List<RecommendationIngredient> ingredients;
+  final List<CustomRecipeNutrient> customNutrients;
   final List<String> reasons;
   final bool omega3Rich;
   final double score;
@@ -60,6 +64,7 @@ class RecommendedRecipe {
     required this.allergens,
     required this.diets,
     required this.ingredients,
+    required this.customNutrients,
     required this.reasons,
     required this.omega3Rich,
     required this.score,
@@ -89,11 +94,50 @@ class RecommendedRecipe {
                 Map<String, dynamic>.from(item as Map),
               ))
           .toList(),
+      customNutrients: (json['custom_nutrients'] as List<dynamic>? ?? [])
+          .map((item) => CustomRecipeNutrient.fromJson(
+                Map<String, dynamic>.from(item as Map),
+              ))
+          .toList(),
       reasons: (json['reasons'] as List<dynamic>? ?? [])
           .whereType<String>()
           .toList(),
       omega3Rich: json['omega3_rich'] == true,
       score: (json['score'] as num?)?.toDouble() ?? 0,
+    );
+  }
+}
+
+/// Remaining amount for a saved additional nutrient goal.
+/// Null remainingAmount means today's diary has incomplete measurements.
+class CustomNutrientRecommendationGap {
+  final int nutrientId;
+  final String name;
+  final String unit;
+  final double targetAmount;
+  final double? consumedAmount;
+  final double? remainingAmount;
+  final bool intakeComplete;
+
+  const CustomNutrientRecommendationGap({
+    required this.nutrientId,
+    required this.name,
+    required this.unit,
+    required this.targetAmount,
+    required this.consumedAmount,
+    required this.remainingAmount,
+    required this.intakeComplete,
+  });
+
+  factory CustomNutrientRecommendationGap.fromJson(Map<String, dynamic> json) {
+    return CustomNutrientRecommendationGap(
+      nutrientId: (json['nutrient_id'] as num).toInt(),
+      name: json['name'] as String? ?? '',
+      unit: json['unit'] as String? ?? '',
+      targetAmount: (json['target_amount'] as num).toDouble(),
+      consumedAmount: (json['consumed_amount'] as num?)?.toDouble(),
+      remainingAmount: (json['remaining_amount'] as num?)?.toDouble(),
+      intakeComplete: json['intake_complete'] == true,
     );
   }
 }
@@ -106,6 +150,7 @@ class RecommendationsResponse {
   final List<String> diets;
   final List<String> allergies;
   final List<String> warnings;
+  final List<CustomNutrientRecommendationGap> customNutrientGaps;
   final List<RecommendedRecipe> recommendations;
 
   const RecommendationsResponse({
@@ -116,6 +161,7 @@ class RecommendationsResponse {
     required this.diets,
     required this.allergies,
     required this.warnings,
+    required this.customNutrientGaps,
     required this.recommendations,
   });
 
@@ -135,6 +181,11 @@ class RecommendationsResponse {
       warnings: (json['warnings'] as List<dynamic>? ?? [])
           .whereType<String>()
           .toList(),
+      customNutrientGaps: (json['custom_nutrient_gaps'] as List<dynamic>? ?? [])
+          .map((item) => CustomNutrientRecommendationGap.fromJson(
+                Map<String, dynamic>.from(item as Map),
+              ))
+          .toList(),
       recommendations: (json['recommendations'] as List<dynamic>? ?? [])
           .map((item) => RecommendedRecipe.fromJson(
                 Map<String, dynamic>.from(item as Map),
@@ -145,7 +196,7 @@ class RecommendationsResponse {
 }
 
 class RecommendationsService {
-  static const String baseUrl = 'http://127.0.0.1:8000';
+  static const String baseUrl = ApiConfig.baseUrl;
 
   Future<RecommendationsResponse> getRecommendations(String accessToken) async {
     final response = await http.get(

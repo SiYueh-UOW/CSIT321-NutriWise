@@ -6,9 +6,10 @@ import '../../auth/auth_state.dart';
 import 'recipe_edit_screen.dart';
 import '../../theme.dart';
 import '../../widgets/app_widgets.dart';
+import '../../widgets/recipe_log_action.dart';
 
 /// MySQL recipe details. Edit/Delete are shown for the recipe's owner only.
-/// This page does not automatically add anything to the food diary.
+/// Recipe logging is an explicit user action and stores a MySQL snapshot.
 class LibraryRecipeDetailScreen extends StatelessWidget {
   final LibraryRecipe recipe;
 
@@ -136,6 +137,36 @@ class LibraryRecipeDetailScreen extends StatelessWidget {
               ],
             ),
           ),
+          if (recipe.customNutrients.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            AppCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Additional nutrients per serving',
+                      style: TextStyle(fontWeight: FontWeight.w600)),
+                  const SizedBox(height: 10),
+                  for (final nutrient in recipe.customNutrients)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Row(children: [
+                        Expanded(child: Text(nutrient.name,
+                            style: const TextStyle(fontSize: 12))),
+                        Text(nutrient.amount == null
+                            ? 'Unknown (${nutrient.recordedIngredients}/${nutrient.totalIngredients} ingredients)'
+                            : '${nutrient.amountLabel} ${nutrient.unit}',
+                            style: const TextStyle(fontSize: 12,
+                                color: AppColors.textSecondary)),
+                      ]),
+                    ),
+                  const SizedBox(height: 6),
+                  const Text('Based on current ingredient values; '
+                      'missing measurements are unknown.',
+                      style: TextStyle(fontSize: 11, color: AppColors.textSecondary)),
+                ],
+              ),
+            ),
+          ],
           const SizedBox(height: 12),
           AppCard(
             child: Column(
@@ -179,6 +210,13 @@ class LibraryRecipeDetailScreen extends StatelessWidget {
                 style: const TextStyle(fontSize: 12,
                     color: AppColors.textSecondary)),
           ],
+          const SizedBox(height: 18),
+          ElevatedButton.icon(
+            onPressed: () => showLogRecipeDialog(context,
+                recipeId: recipe.recipeId, recipeName: recipe.name),
+            icon: const Icon(Icons.add),
+            label: const Text('Add to food diary'),
+          ),
         ],
       ),
     );

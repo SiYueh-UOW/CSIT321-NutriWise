@@ -107,6 +107,24 @@ class _RecommendationsScreenState extends State<RecommendationsScreen> {
                 : 'Allergens recorded: ${data.allergies.join(', ')}',
             style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
           ),
+          if (data.customNutrientGaps.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            const Text('Additional nutrient goals',
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+            const SizedBox(height: 5),
+            for (final gap in data.customNutrientGaps.take(4))
+              Text(
+                gap.remainingAmount == null
+                    ? '${gap.name}: incomplete intake data'
+                    : '${gap.name}: ${gap.remainingAmount!.toStringAsFixed(2)} ${gap.unit} remaining',
+                style: const TextStyle(fontSize: 12,
+                  color: AppColors.textSecondary),
+              ),
+            if (data.customNutrientGaps.length > 4)
+              const Text('More targets in Goals & preferences',
+                style: TextStyle(fontSize: 11,
+                  color: AppColors.textSecondary)),
+          ],
           const SizedBox(height: 4),
           InkWell(
             onTap: _editGoals,

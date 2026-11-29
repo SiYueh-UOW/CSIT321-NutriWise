@@ -6,6 +6,7 @@ kept even if a definition is disabled or the source food is edited later.
 """
 from datetime import date
 from decimal import Decimal, ROUND_HALF_UP
+from math import isfinite
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
@@ -16,6 +17,7 @@ from sqlalchemy.orm import Session, selectinload
 from ..database import get_db
 from ..deps import require_user
 from ..models import Food, FoodLog, User
+from .foods import can_log_food
 from ..nutrient_models import FoodLogNutrientValue, FoodNutrientValue, NutrientDefinition
 from ..schemas import FoodLogIn, FoodLogOut, FoodLogUpdate
 from ..timeutil import day_bounds, local_now, local_today
@@ -24,6 +26,42 @@ router = APIRouter(prefix="/food-logs", tags=["food logs"], dependencies=[Depend
 
 _PRECISION = Decimal("0.0001")
 _MAX_AMOUNT = Decimal("99999999.9999")  # DECIMAL(12, 4)
+_MAX_QUANTITY = Decimal("99999999.99")  # food_logs.quantity: DECIMAL(10, 2)
+_QUANTITY_PRECISION = Decimal("0.01")
+_FIXED_PLACES = {"calories_kcal": 2, "protein_g": 3, "omega3_g": 3, "omega6_g": 3}
+
+
+def _checked_quantity(value: float) -> Decimal:
+    """Prevent database rounding/overflow and non-finite food quantities."""
+    if not isfinite(value):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Quantity must be finite")
+    quantity = Decimal(str(value))
+    if (quantity < _QUANTITY_PRECISION or quantity > _MAX_QUANTITY
+            or quantity != quantity.quantize(_QUANTITY_PRECISION)):
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            "Quantity must be between 0.01 and 99999999.99 with at most 2 decimal places",
+        )
+    return quantity
+
+
+def _scaled_fixed(value: Decimal | None, factor: Decimal, places: int) -> Decimal | None:
+    """Scale the saved log value, never the current food-catalogue value.
+
+    FoodLog fixed columns are DECIMAL(10,2) for calories, DECIMAL(10,3)
+    for protein and omega fats. Preserve SQL NULL (unknown) as NULL.
+    """
+    if value is None:
+        return None
+    precision = Decimal(1).scaleb(-places)
+    scaled = (Decimal(value) * factor).quantize(precision, rounding=ROUND_HALF_UP)
+    limit = Decimal(10) ** (10 - places) - precision
+    if scaled < 0 or scaled > limit:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            "Fixed nutrient amount exceeds the supported range for this quantity",
+        )
+    return scaled
 
 
 class CustomLogNutrientOut(BaseModel):
@@ -40,18 +78,16 @@ class FoodLogWithCustomOut(FoodLogOut):
     custom_nutrients: list[CustomLogNutrientOut] = Field(default_factory=list)
 
 
-def snapshot(food: Food, quantity: float) -> dict:
-    """Existing fixed nutrients for the eaten quantity (same calculations)."""
-    factor = quantity / float(food.default_serving_size)
+def snapshot(food: Food, quantity: Decimal | float) -> dict:
+    """Create the original fixed snapshot at SQL column precision.
 
-    def scaled(value, places):
-        return None if value is None else round(float(value) * factor, places)
-
+    After creation, edits scale these stored values rather than calling this
+    function with the current Food record.
+    """
+    factor = Decimal(str(quantity)) / Decimal(food.default_serving_size)
     return {
-        "calories_kcal": scaled(food.calories_kcal, 2),
-        "protein_g": scaled(food.protein_g, 3),
-        "omega3_g": scaled(food.omega3_g, 3),
-        "omega6_g": scaled(food.omega6_g, 3),
+        key: _scaled_fixed(getattr(food, key), factor, places)
+        for key, places in _FIXED_PLACES.items()
     }
 
 
@@ -143,21 +179,23 @@ def list_logs(
 def create_log(body: FoodLogIn, db: Session = Depends(get_db), user: User = Depends(require_user)):
     """US#32-34: create fixed and active-custom snapshots atomically."""
     food = db.get(Food, body.food_id)
-    if food is None:
+    if food is None or not can_log_food(food, user):
+        # Never reveal whether another user owns a private manual food ID.
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Food not found")
+    quantity = _checked_quantity(body.quantity)
     if food.default_serving_size <= 0:
         raise HTTPException(status.HTTP_409_CONFLICT, "Invalid default serving size for food")
 
     log = FoodLog(
         user_id=user.user_id, food_id=food.food_id, meal_type=body.meal_type,
-        quantity=body.quantity, serving_unit=food.serving_unit,
-        logged_at=body.logged_at or local_now(), **snapshot(food, body.quantity),
+        quantity=quantity, serving_unit=food.serving_unit,
+        logged_at=body.logged_at or local_now(), **snapshot(food, quantity),
     )
     try:
         db.add(log)
         db.flush()  # Assign food_log_id; no commit until custom snapshots saved.
 
-        factor = Decimal(str(body.quantity)) / Decimal(food.default_serving_size)
+        factor = quantity / Decimal(food.default_serving_size)
         rows = db.execute(
             select(FoodNutrientValue, NutrientDefinition)
             .join(NutrientDefinition, NutrientDefinition.nutrient_id == FoodNutrientValue.nutrient_id)
@@ -184,11 +222,10 @@ def update_log(
     log_id: int, body: FoodLogUpdate, db: Session = Depends(get_db),
     user: User = Depends(require_user),
 ):
-    """US#37: scale existing historical custom snapshots on quantity edits.
+    """US#37: scale saved fixed AND custom snapshots on quantity edits.
 
-    Crucially, never re-read the *current* food's custom nutrient values here:
-    doing so would retroactively change a user's historical nutrient intake.
-    Empty old custom snapshots remain empty (no automatic backfill).
+    Never re-read the current food catalogue: that would rewrite historical
+    intake after a food is edited. Empty custom snapshots stay empty.
     """
     log = _own_log(db, user, log_id)
     try:
@@ -198,7 +235,7 @@ def update_log(
             old_qty = Decimal(log.quantity)
             if old_qty <= 0:
                 raise HTTPException(status.HTTP_409_CONFLICT, "Invalid original log quantity")
-            new_qty = Decimal(str(body.quantity))
+            new_qty = _checked_quantity(body.quantity)
             factor = new_qty / old_qty
             saved = db.scalars(
                 select(FoodLogNutrientValue).where(FoodLogNutrientValue.food_log_id == log_id)
@@ -206,10 +243,13 @@ def update_log(
             for item in saved:
                 item.amount = _scaled_custom(item.amount, factor)
 
-            log.quantity = body.quantity
-            if log.food is not None:
-                for key, value in snapshot(log.food, body.quantity).items():
-                    setattr(log, key, value)
+            # Fixed fields must obey the same historical snapshot rule as
+            # custom fields. Re-reading Food here can replace the original
+            # calorie/protein/omega values after an admin edits the catalogue.
+            # Scaling the stored values also works if the food was deleted.
+            for key, places in _FIXED_PLACES.items():
+                setattr(log, key, _scaled_fixed(getattr(log, key), factor, places))
+            log.quantity = new_qty
         db.commit()
     except Exception:
         db.rollback()

@@ -1,3 +1,4 @@
+import '../config/api_config.dart';
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
@@ -89,7 +90,7 @@ class AdminRecentActivity {
 
 class AdminDashboardService {
   // Development only. Keep in sync with other NutriWise API services.
-  static const String baseUrl = 'http://127.0.0.1:8000';
+  static const String baseUrl = ApiConfig.baseUrl;
 
   Future<AdminDashboardStats> getDashboard(String accessToken) async {
     final response = await http.get(

@@ -1,6 +1,6 @@
 import 'dart:math';
 import 'package:flutter/material.dart';
-import '../../theme.dart';
+import '../theme.dart';
 
 /// Small dependency-free bar chart. [labels] must be the same length as [values]
 /// (use '' for bars that should have no label). [goal] draws an orange line.

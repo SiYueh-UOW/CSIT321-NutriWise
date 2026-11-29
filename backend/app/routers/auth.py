@@ -1,6 +1,6 @@
 """NutriWise registration, login, user session and authentication auditing."""
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -59,6 +59,9 @@ def _record_login_event(
 def register(body: RegisterIn, db: Session = Depends(get_db)):
     """US#22. Self-registration always creates a regular app user."""
     email = body.email.lower()
+    if len(body.password.encode("utf-8")) > 72:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
+                            "Password exceeds the supported 72-byte limit")
     if db.scalar(select(User).where(User.email == email)):
         raise HTTPException(status.HTTP_409_CONFLICT, "An account with this email already exists")
 
@@ -106,7 +109,7 @@ def login(body: LoginIn, db: Session = Depends(get_db)):
     # Construct the response before writing the success event. Only an actual
     # successful, token-issuing login should be recorded as AUTH_LOGIN_SUCCESS.
     response = TokenOut(
-        access_token=create_access_token(user.user_id, user.role.access_type),
+        access_token=create_access_token(user.user_id, user.role.access_type, token_version=user.token_version),
         user=user_out(user),
     )
     _record_login_event(
@@ -122,3 +125,26 @@ def login(body: LoginIn, db: Session = Depends(get_db)):
 def me(user: User = Depends(get_current_user)):
     """Restore the current authenticated session (both roles)."""
     return user_out(user)
+
+
+@router.post("/auth/logout-all", status_code=status.HTTP_204_NO_CONTENT)
+def logout_all(
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Revoke all existing access tokens for the signed-in account.
+
+    Incrementing token_version makes this token and all other older JWTs
+    unusable immediately. A subsequent login issues a new version.
+    Supports both USER and ADMIN roles.
+    """
+    user.token_version += 1
+    db.add(AuditLog(
+        user_id=user.user_id,
+        action="AUTH_LOGOUT_ALL",
+        entity_type="authentication",
+        entity_id=user.user_id,
+        description="All account sessions revoked",
+    ))
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

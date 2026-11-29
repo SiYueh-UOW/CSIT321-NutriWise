@@ -1,6 +1,9 @@
+import '../config/api_config.dart';
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
+
+import '../models/custom_recipe_nutrient.dart';
 
 class LibraryIngredient {
   final int foodId;
@@ -41,6 +44,7 @@ class LibraryRecipe {
   final List<String> diets;
   final List<String> allergens;
   final List<LibraryIngredient> ingredients;
+  final List<CustomRecipeNutrient> customNutrients;
   final bool isMine;
   final bool isSaved;
 
@@ -58,6 +62,7 @@ class LibraryRecipe {
     required this.diets,
     required this.allergens,
     required this.ingredients,
+    required this.customNutrients,
     required this.isMine,
     required this.isSaved,
   });
@@ -81,6 +86,11 @@ class LibraryRecipe {
       ingredients: (json['ingredients'] as List<dynamic>? ?? [])
           .map((value) => LibraryIngredient.fromJson(
                 Map<String, dynamic>.from(value as Map),
+              ))
+          .toList(),
+      customNutrients: (json['custom_nutrients'] as List<dynamic>? ?? [])
+          .map((item) => CustomRecipeNutrient.fromJson(
+                Map<String, dynamic>.from(item as Map),
               ))
           .toList(),
       isMine: json['is_mine'] == true,
@@ -130,7 +140,7 @@ class DraftRecipeIngredient {
 }
 
 class RecipeLibraryService {
-  static const String baseUrl = 'http://127.0.0.1:8000';
+  static const String baseUrl = ApiConfig.baseUrl;
 
   Map<String, String> _headers(String token) => {
         'Authorization': 'Bearer $token',

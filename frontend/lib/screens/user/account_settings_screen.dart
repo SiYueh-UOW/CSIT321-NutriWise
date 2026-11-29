@@ -1,13 +1,74 @@
+import 'package:http/http.dart' as http;
+import '../../config/api_config.dart';
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../../auth/auth_state.dart';
+import '../../services/profile_service.dart';
 import '../../theme.dart';
 
 /// Account Settings & Logout. Covers US#21, plus an entry to Nutrition
 /// Goals (US#27-31) and the Delete Account danger-zone action (US#25).
-class AccountSettingsScreen extends StatelessWidget {
+class AccountSettingsScreen extends StatefulWidget {
   const AccountSettingsScreen({super.key});
 
   @override
+  State<AccountSettingsScreen> createState() => _AccountSettingsScreenState();
+}
+
+class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
+  String? _displayName;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadProfile();
+  }
+
+  Future<void> _loadProfile() async {
+    final token = context.read<AuthState>().accessToken;
+    if (token == null || token.isEmpty) return;
+    try {
+      final data = await ProfileService().getProfile(token);
+      if (mounted) setState(() => _displayName = data['display_name'] as String?);
+    } catch (e) {
+      // Account email remains available from the session if the API is down.
+      debugPrint('Could not load account name: $e');
+    }
+  }
+
+  void _logout() {
+    context.read<AuthState>().logout();
+    Navigator.pushNamedAndRemoveUntil(context, '/login', (route) => false);
+  }
+
+  Future<void> _logoutEverywhere() async {
+    final auth = context.read<AuthState>();
+    final token = auth.accessToken;
+    if (token == null) return;
+    try {
+      final response = await http.post(
+        Uri.parse('${ApiConfig.baseUrl}/auth/logout-all'),
+        headers: {'Authorization': 'Bearer $token'},
+      ).timeout(const Duration(seconds: 10));
+      if (response.statusCode != 204) {
+        throw Exception('Could not end sessions (HTTP ${response.statusCode}).');
+      }
+      if (!mounted) return;
+      auth.logout();
+      Navigator.pushNamedAndRemoveUntil(context, '/login', (_) => false);
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(error.toString().replaceFirst('Exception: ', ''))),
+      );
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final email = context.watch<AuthState>().email ?? '';
+    final name = _displayName?.trim().isNotEmpty == true ? _displayName!.trim() : 'NutriWise user';
     return Scaffold(
       backgroundColor: AppColors.background,
       body: SafeArea(
@@ -46,13 +107,14 @@ class AccountSettingsScreen extends StatelessWidget {
                           child: const Icon(Icons.person, size: 22, color: AppColors.green),
                         ),
                         const SizedBox(width: 12),
-                        const Column(
+                        Expanded(child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text('Jane Tan', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
-                            Text('jane.tan@example.com', style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+                            Text(name, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                            Text(email, overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
                           ],
-                        ),
+                        )),
                       ],
                     ),
                   ),
@@ -60,12 +122,13 @@ class AccountSettingsScreen extends StatelessWidget {
                   const Text('ACCOUNT', style: AppTextStyles.label),
                   const SizedBox(height: 10),
                   _settingsRow(context, Icons.person_outline, 'View & edit profile', () => Navigator.pushNamed(context, '/profile')),
-                  _settingsRow(context, Icons.lock_outline, 'Change password', null),
+                  _settingsRow(context, Icons.lock_outline, 'Change password', () => Navigator.pushNamed(context, '/change-password')),
                   _settingsRow(context, Icons.tune, 'Nutrition goals & preferences', () => Navigator.pushNamed(context, '/nutrition-goals')),
                   const SizedBox(height: 20),
                   const Text('SESSION', style: AppTextStyles.label),
                   const SizedBox(height: 10),
-                  _settingsRow(context, Icons.logout, 'Log out', () => Navigator.pushNamedAndRemoveUntil(context, '/login', (r) => false)),
+                  _settingsRow(context, Icons.logout, 'Log out', _logout),
+                  _settingsRow(context, Icons.phonelink_erase_outlined, 'Log out on all devices', _logoutEverywhere),
                   const SizedBox(height: 20),
                   const Text('DANGER ZONE', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF9A5A30), letterSpacing: 0.4)),
                   const SizedBox(height: 10),

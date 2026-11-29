@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import '../../theme.dart';
+import '../theme.dart';
 
 /// Bottom nav for the regular App User side. Same style as AdminBottomNav.
 /// 0 = Home, 1 = Diary, 2 = Add, 3 = Recipes, 4 = Reports, 5 = Profile

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../services/recommendations_service.dart';
 import '../../theme.dart';
 import '../../widgets/app_widgets.dart';
+import '../../widgets/recipe_log_action.dart';
 
 /// Read-only details for recipes provided by the recommendations API.
 /// The older RecipeDetailScreen still uses demo state and is left unchanged.
@@ -118,6 +119,38 @@ class RecommendationRecipeDetailScreen extends StatelessWidget {
               ],
             ),
           ),
+          if (recipe.customNutrients.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            AppCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Additional nutrients per serving',
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                  const SizedBox(height: 8),
+                  for (final nutrient in recipe.customNutrients)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Row(
+                        children: [
+                          Expanded(child: Text(nutrient.name,
+                            style: const TextStyle(fontSize: 12))),
+                          Text(nutrient.amount == null
+                              ? 'Unknown (${nutrient.recordedIngredients}/${nutrient.totalIngredients} ingredients)'
+                              : '${nutrient.amountLabel} ${nutrient.unit}',
+                            style: const TextStyle(fontSize: 12,
+                              color: AppColors.textSecondary)),
+                        ],
+                      ),
+                    ),
+                  const SizedBox(height: 6),
+                  const Text('Estimates use the current food catalogue. '
+                      'Missing ingredient values are not assumed to be zero.',
+                      style: TextStyle(fontSize: 11, color: AppColors.textSecondary)),
+                ],
+              ),
+            ),
+          ],
           const SizedBox(height: 12),
           AppCard(
             child: Column(
@@ -184,10 +217,11 @@ class RecommendationRecipeDetailScreen extends StatelessWidget {
             ),
           ],
           const SizedBox(height: 18),
-          const Text(
-            'Adding a complete recipe to the food diary is not connected '
-            'to MySQL yet. Food logging through Add Food still works.',
-            style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+          ElevatedButton.icon(
+            onPressed: () => showLogRecipeDialog(context,
+                recipeId: recipe.recipeId, recipeName: recipe.name),
+            icon: const Icon(Icons.add),
+            label: const Text('Add to food diary'),
           ),
         ],
       ),

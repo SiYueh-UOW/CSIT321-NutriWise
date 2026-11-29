@@ -21,10 +21,11 @@ def verify_password(password: str, password_hash: str) -> bool:
         return False
 
 
-def create_access_token(user_id: int, access_type: str) -> str:
+def create_access_token(user_id: int, access_type: str, *, token_version: int = 0) -> str:
     payload = {
         "sub": str(user_id),
         "access": access_type,
+        "token_version": token_version,
         "exp": datetime.now(timezone.utc) + timedelta(minutes=settings.access_token_minutes),
     }
     return jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)

@@ -1,3 +1,4 @@
+import '../config/api_config.dart';
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
@@ -99,7 +100,7 @@ class ApiDayTotals {
 }
 
 class ReportsService {
-  static const String baseUrl = 'http://127.0.0.1:8000';
+  static const String baseUrl = ApiConfig.baseUrl;
 
   static String formatDay(DateTime day) =>
       '${day.year.toString().padLeft(4, '0')}-'

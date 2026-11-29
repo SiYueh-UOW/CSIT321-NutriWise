@@ -52,7 +52,8 @@ def _check_visible(db: Session, user_id: int, recipe_id: int) -> None:
     exists = db.execute(
         text("""
             SELECT recipe_id FROM recipes
-            WHERE recipe_id = :rid AND (user_id IS NULL OR user_id = :uid)
+            WHERE recipe_id = :rid AND
+                  (user_id = :uid OR (user_id IS NULL AND source IN ('ADMIN', 'API')))
         """),
         {"rid": recipe_id, "uid": user_id},
     ).first()
@@ -155,7 +156,7 @@ def _quant(value: Decimal, scale: Decimal) -> Decimal:
     return value.quantize(scale, rounding=ROUND_HALF_UP)
 
 
-def _prepare_recipe(db: Session, body: RecipeWriteIn) -> tuple[dict, list[dict], list[int]]:
+def _prepare_recipe(db: Session, body: RecipeWriteIn, user_id: int) -> tuple[dict, list[dict], list[int]]:
     """Validate and calculate whole-recipe nutrition from trusted foods table."""
     name = body.name.strip()
     if not name:
@@ -178,9 +179,10 @@ def _prepare_recipe(db: Session, body: RecipeWriteIn) -> tuple[dict, list[dict],
             SELECT food_id, default_serving_size, serving_unit,
                    calories_kcal, protein_g, omega3_g, omega6_g
             FROM foods WHERE food_id = :food_id
-        """), {"food_id": item.food_id}).mappings().first()
+              AND (source != 'MANUAL' OR created_by_user_id = :uid)
+        """), {"food_id": item.food_id, "uid": user_id}).mappings().first()
         if food is None:
-            raise HTTPException(422, f'Food ID {item.food_id} does not exist')
+            raise HTTPException(422, f'Food ID {item.food_id} is unavailable')
         if item.unit.strip().casefold() != food['serving_unit'].casefold():
             raise HTTPException(422,
                 f'Food ID {item.food_id} requires unit "{food["serving_unit"]}"')
@@ -267,7 +269,7 @@ def create_recipe(
     user: User = Depends(require_user),
 ):
     """Create only for the logged-in user; nutrients come from the foods DB."""
-    nutrients, ingredients, diet_ids = _prepare_recipe(db, body)
+    nutrients, ingredients, diet_ids = _prepare_recipe(db, body, user.user_id)
     try:
         result = db.execute(text("""
             INSERT INTO recipes (user_id, name, description, instructions,
@@ -299,7 +301,7 @@ def update_recipe(
 ):
     """Overwrite only your own recipe; recalculate nutrition from ingredients."""
     _require_owned(db, user.user_id, recipe_id)
-    nutrients, ingredients, diet_ids = _prepare_recipe(db, body)
+    nutrients, ingredients, diet_ids = _prepare_recipe(db, body, user.user_id)
     try:
         db.execute(text("""
             UPDATE recipes SET name = :name, description = :description,
@@ -339,3 +341,103 @@ def delete_recipe(
         db.rollback()
         raise
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+# US#66: Add an entire recipe serving to the authenticated user's food diary.
+# This is one standalone food_log snapshot (food_id NULL), not one log per
+# ingredient. The recipe can later be edited or deleted without rewriting
+# historical intake or custom-nutrient measurements.
+from datetime import datetime
+from ..models import FoodLog
+from ..nutrient_models import FoodLogNutrientValue
+from ..schemas import MealType
+from ..timeutil import local_now
+from .food_logs import (
+    FoodLogWithCustomOut, _checked_quantity, _scaled_fixed, _scaled_custom,
+    _custom_values_for_logs, log_out,
+)
+
+
+class RecipeLogIn(BaseModel):
+    servings: Decimal = Field(gt=0, le=100, description="Number of servings eaten, max 2 decimal places")
+    meal_type: MealType
+    logged_at: datetime | None = None
+
+
+@router.post('/{recipe_id}/log', response_model=FoodLogWithCustomOut,
+             status_code=status.HTTP_201_CREATED)
+def log_recipe(
+    body: RecipeLogIn,
+    recipe_id: int = Path(ge=1),
+    db: Session = Depends(get_db),
+    user: User = Depends(require_user),
+):
+    """Save fixed and active-custom nutrients as one immutable recipe snapshot.
+
+    Authorisation is exactly the same as GET /recipes/{id}, including the
+    handling of orphaned USER recipes. Missing custom nutrient values are
+    omitted rather than pretending that unknown = 0.
+    """
+    # Reuse the live, permission-filtered recipe reader to check visibility,
+    # ingredient existence and active custom nutrient estimates.
+    recipe = _read_recipes(db, user.user_id).get(recipe_id)
+    if recipe is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, 'Recipe not found')
+    if not recipe['ingredients']:
+        raise HTTPException(status.HTTP_409_CONFLICT,
+                            'This recipe needs ingredients before it can be logged')
+
+    quantity = _checked_quantity(float(body.servings))
+    row = db.execute(text('''
+        SELECT servings, calories_kcal, protein_g, omega3_g, omega6_g
+        FROM recipes WHERE recipe_id = :rid AND
+            (user_id = :uid OR (user_id IS NULL AND source IN ('ADMIN', 'API')))
+    '''), {'rid': recipe_id, 'uid': user.user_id}).mappings().first()
+    if row is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, 'Recipe not found')
+    if int(row['servings']) <= 0:
+        raise HTTPException(status.HTTP_409_CONFLICT, 'Recipe has invalid servings')
+    # Stored recipe fixed nutrients represent the WHOLE recipe. No premature
+    # per-serving rounding; scale directly to servings actually eaten.
+    factor = quantity / Decimal(int(row['servings']))
+    nutrient_places = {'calories_kcal': 2, 'protein_g': 3,
+                       'omega3_g': 3, 'omega6_g': 3}
+    fixed = {
+        key: _scaled_fixed(
+            None if row[key] is None else Decimal(str(row[key])),
+            factor, places,
+        )
+        for key, places in nutrient_places.items()
+    }
+    log = FoodLog(
+        user_id=user.user_id,
+        food_id=None,
+        custom_food_name=('Recipe: ' + recipe['name'])[:255],
+        quantity=quantity,
+        serving_unit='servings',
+        meal_type=body.meal_type,
+        logged_at=body.logged_at or local_now(),
+        **fixed,
+    )
+    try:
+        db.add(log)
+        db.flush()
+        # Current recipe custom amounts are PER serving, rounded to the same
+        # four places as the API preview. Save only complete measurements;
+        # actual zero is kept, unknown/partial values are not stored.
+        for nutrient in recipe['custom_nutrients']:
+            if not nutrient['is_complete'] or nutrient['amount'] is None:
+                continue
+            db.add(FoodLogNutrientValue(
+                food_log_id=log.food_log_id,
+                nutrient_id=nutrient['nutrient_id'],
+                amount=_scaled_custom(Decimal(str(nutrient['amount'])), quantity),
+            ))
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+
+    db.refresh(log)
+    customs = _custom_values_for_logs(db, [log.food_log_id])
+    return log_out(log, customs.get(log.food_log_id, []))

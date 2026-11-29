@@ -223,12 +223,12 @@ class _LogFoodScreenState extends State<LogFoodScreen> {
             enabled: !_saving,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             onChanged: (_) => setState(() {}),
-            decoration: fieldDecoration('100', suffix: _unit),
+            decoration: fieldDecoration(_unit == 'servings' ? '1' : '100', suffix: _unit),
           ),
           const SizedBox(height: 8),
           Wrap(
             spacing: 8,
-            children: [50, 100, 150, 200]
+            children: (_unit == 'servings' ? [1, 2, 3, 4] : [50, 100, 150, 200])
                 .map((v) => ActionChip(
                       label: Text('$v $_unit'),
                       onPressed: _saving

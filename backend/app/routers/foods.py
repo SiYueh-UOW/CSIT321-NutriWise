@@ -6,9 +6,9 @@ retained for historical snapshots.
 """
 from typing import Optional
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from ..database import get_db
@@ -31,6 +31,16 @@ class CustomNutrientValueOut(BaseModel):
 class CustomFoodNutrientOut(FoodOut):
     """Backward-compatible extension of the existing FoodOut response."""
     custom_nutrients: list[CustomNutrientValueOut] = Field(default_factory=list)
+
+
+def can_log_food(food: Food, user: User) -> bool:
+    """Manually entered foods are private to their creator.
+
+    Historical MANUAL rows whose owner was deleted have a NULL creator
+    (because of the existing FK ON DELETE SET NULL). They must never become
+    public. ADMIN/API catalogue foods stay shared.
+    """
+    return food.source != "MANUAL" or food.created_by_user_id == user.user_id
 
 
 def _f(x) -> Optional[float]:
@@ -75,10 +85,12 @@ def search_foods(
     q: str = Query("", description="Part of the food name"),
     limit: int = Query(50, ge=1, le=100),
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    user: User = Depends(get_current_user),
 ):
     """US#26. Search existing foods and include known active custom values."""
     stmt = select(Food).options(selectinload(Food.allergens)).order_by(Food.name).limit(limit)
+    if user.role.access_type != "ADMIN":
+        stmt = stmt.where(or_(Food.source != "MANUAL", Food.created_by_user_id == user.user_id))
     if q.strip():
         stmt = stmt.where(Food.name.ilike(f"%{q.strip()}%"))
     foods = db.scalars(stmt).all()
@@ -88,7 +100,9 @@ def search_foods(
 
 @router.post("", response_model=CustomFoodNutrientOut, status_code=201)
 def create_food(body: FoodIn, db: Session = Depends(get_db), user: User = Depends(require_user)):
-    """US#35 manual entry; custom values can be added later by an administrator."""
+    """US#35: persist a user-private manual food in MySQL."""
+    if not body.name.strip():
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Food name cannot be blank")
     food = Food(
         name=body.name.strip(), source="MANUAL", created_by_user_id=user.user_id,
         default_serving_size=body.serving_size, serving_unit=body.serving_unit,

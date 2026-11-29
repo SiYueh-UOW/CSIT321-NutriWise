@@ -128,17 +128,8 @@ class _DiaryScreenState extends State<DiaryScreen> {
   Future<void> _editSavedLog(ApiFoodLog log) async {
     if (_deleting || _loading) return;
 
-    // Entries without a linked food cannot have nutrient snapshots
-    // recalculated by the current backend PUT endpoint.
-    if (log.foodId == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('This custom food entry cannot be edited yet.'),
-        ),
-      );
-      return;
-    }
-
+    // Food logs without a catalogue food ID (including recipe snapshots)
+    // are editable: FastAPI scales their *saved* nutrients, preserving history.
     final changed = await Navigator.pushNamed<bool>(
       context,
       '/log-food',

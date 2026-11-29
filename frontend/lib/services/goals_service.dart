@@ -1,10 +1,11 @@
+import '../config/api_config.dart';
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
 /// Reads and updates the signed-in user's nutrition goals in MySQL.
 class GoalsService {
-  static const String baseUrl = 'http://127.0.0.1:8000';
+  static const String baseUrl = ApiConfig.baseUrl;
 
   Future<Map<String, dynamic>> getGoals(String accessToken) async {
     final response = await http.get(

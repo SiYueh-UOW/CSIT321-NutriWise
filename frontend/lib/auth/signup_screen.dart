@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'package:http/http.dart' as http;
+import '../config/api_config.dart';
 import 'package:flutter/material.dart';
 import '../theme.dart';
 import '../widgets/app_widgets.dart';
@@ -24,7 +27,9 @@ class _SignupScreenState extends State<SignupScreen> {
     super.dispose();
   }
 
-  void _submit() {
+  bool _submitting = false;
+
+  Future<void> _submit() async {
     String? error;
     if (_name.text.trim().isEmpty) {
       error = 'Please enter your name';
@@ -39,10 +44,40 @@ class _SignupScreenState extends State<SignupScreen> {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error)));
       return;
     }
-    // TODO: POST /auth/register on FastAPI
-    ScaffoldMessenger.of(context)
-        .showSnackBar(const SnackBar(content: Text('Account created. Please log in.')));
-    Navigator.pop(context);
+    setState(() => _submitting = true);
+    try {
+      final response = await http.post(
+        Uri.parse('${ApiConfig.baseUrl}/auth/register'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'full_name': _name.text.trim(),
+          'email': _email.text.trim(),
+          'password': _pass.text,
+        }),
+      ).timeout(const Duration(seconds: 10));
+      if (response.statusCode != 201) {
+        String message = 'Registration failed (HTTP ${response.statusCode}).';
+        try {
+          final body = jsonDecode(response.body);
+          if (body is Map && body['detail'] is String) {
+            message = body['detail'] as String;
+          }
+        } catch (_) { /* Retain the HTTP message. */ }
+        throw Exception(message);
+      }
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Account created. Please log in.')),
+      );
+      Navigator.pop(context);
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(error.toString().replaceFirst('Exception: ', ''))),
+      );
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
   }
 
   @override
@@ -68,7 +103,7 @@ class _SignupScreenState extends State<SignupScreen> {
           const SizedBox(height: 24),
           ElevatedButton(
             style: primaryButtonStyle(),
-            onPressed: _submit,
+            onPressed: _submitting ? null : _submit,
             child: const Text('Sign up', style: TextStyle(fontWeight: FontWeight.w600)),
           ),
         ],

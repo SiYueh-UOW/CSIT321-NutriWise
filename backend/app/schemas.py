@@ -40,12 +40,15 @@ class ProfileOut(BaseModel):
     height_cm: Optional[float]
     weight_kg: Optional[float]
     bmi: Optional[float]
+    date_of_birth: Optional[date] = None
+    age_years: Optional[int] = None
 
 
 class ProfileIn(BaseModel):
     display_name: Optional[str] = Field(default=None, min_length=1, max_length=100)
-    height_cm: Optional[float] = Field(default=None, gt=0, le=300)
-    weight_kg: Optional[float] = Field(default=None, gt=0, le=500)
+    height_cm: Optional[float] = Field(default=None, gt=0, le=300, allow_inf_nan=False)
+    weight_kg: Optional[float] = Field(default=None, gt=0, le=500, allow_inf_nan=False)
+    date_of_birth: Optional[date] = None
 
 
 class GoalsIn(BaseModel):
@@ -70,11 +73,11 @@ class GoalsOut(BaseModel):
 class FoodIn(BaseModel):
     """Manual entry (#35). Values are for `serving_size` `serving_unit` (default 100 g)."""
     name: str = Field(min_length=1, max_length=255)
-    calories_kcal: float = Field(ge=0)
-    protein_g: float = Field(ge=0)
-    omega3_g: Optional[float] = Field(default=None, ge=0)
-    omega6_g: Optional[float] = Field(default=None, ge=0)
-    serving_size: float = Field(default=100, gt=0)
+    calories_kcal: float = Field(ge=0, le=99999999.99, allow_inf_nan=False)
+    protein_g: float = Field(ge=0, le=9999999.999, allow_inf_nan=False)
+    omega3_g: Optional[float] = Field(default=None, ge=0, le=9999999.999, allow_inf_nan=False)
+    omega6_g: Optional[float] = Field(default=None, ge=0, le=9999999.999, allow_inf_nan=False)
+    serving_size: float = Field(default=100, gt=0, le=99999999.99, allow_inf_nan=False)
     serving_unit: str = Field(default="g", min_length=1, max_length=30)
 
 
