@@ -4,6 +4,8 @@ import 'package:provider/provider.dart';
 import '../../auth/auth_state.dart';
 import '../../services/food_log_service.dart';
 import '../../services/nutrition_service.dart';
+import '../../services/reports_service.dart';
+import '../../services/custom_nutrient_goals_service.dart';
 import '../../services/water_service.dart';
 import '../../state/app_state.dart';
 import '../../theme.dart';
@@ -21,6 +23,8 @@ class DashboardScreen extends StatefulWidget {
 
 class _DashboardScreenState extends State<DashboardScreen> {
   DailyNutritionSummary? _summary;
+  List<ApiCustomNutrientTotal> _customNutrients = [];
+  List<ApiCustomNutrientGoal> _customGoals = [];
   List<ApiFoodLog> _logs = [];
   bool _loading = true;
   bool _waterBusy = false;
@@ -51,12 +55,19 @@ class _DashboardScreenState extends State<DashboardScreen> {
     }
 
     try {
-      // The server calculates nutrients from persistent MySQL food logs.
-      final summary = await NutritionService().getTodaySummary(token);
+      // One authenticated summary request provides both fixed nutrients
+      // and custom nutrient totals from saved food-log snapshots.
+      final detailed = await ReportsService().getDetailedSummaryForDay(
+        accessToken: token,
+        day: DateTime.now(),
+      );
+      final summary = detailed.summary;
       final logs = await FoodLogService().getFoodLogs(token);
       if (!mounted) return;
       setState(() {
         _summary = summary;
+        _customNutrients = detailed.customNutrients;
+        _customGoals = detailed.customNutrientGoals;
         _logs = logs;
         _error = null;
         _loading = false;
@@ -245,6 +256,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
             'may be reported as zero by the current backend.',
             style: TextStyle(color: AppColors.textMuted, fontSize: 11),
           ),
+          const SizedBox(height: 22),
+          const _SectionHeading(title: 'ADDITIONAL NUTRIENTS'),
+          const SizedBox(height: 10),
+          _CustomNutrientsCard(nutrients: _customNutrients, goals: _customGoals),
           const SizedBox(height: 22),
           const _SectionHeading(title: 'QUICK ACTIONS'),
           const SizedBox(height: 10),
@@ -935,6 +950,177 @@ class _OmegaCard extends StatelessWidget {
           ],
         ],
       ),
+    );
+  }
+}
+
+/// Phase 2B.5: compare measured custom nutrient snapshots with the user's
+/// effective daily goals. No recorded measurement is never displayed as zero.
+class _CustomNutrientsCard extends StatelessWidget {
+  final List<ApiCustomNutrientTotal> nutrients;
+  final List<ApiCustomNutrientGoal> goals;
+
+  const _CustomNutrientsCard({required this.nutrients, required this.goals});
+
+  String _displayAmount(double amount) {
+    if (amount == 0) return '0';
+    final magnitude = amount.abs();
+    final decimals = magnitude >= 1 ? 2 : (magnitude >= 0.01 ? 4 : 6);
+    final formatted = amount.toStringAsFixed(decimals);
+    final trimmed = formatted.replaceFirst(RegExp(r'\.?0+$'), '');
+    if (trimmed == '0' || trimmed == '-0' || trimmed.isEmpty) {
+      return amount.toStringAsExponential(2);
+    }
+    return trimmed;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final measured = {for (final nutrient in nutrients) nutrient.nutrientId: nutrient};
+    final targets = {
+      for (final goal in goals)
+        if (goal.targetAmount != null) goal.nutrientId: goal,
+    };
+    final ids = <int>{...measured.keys, ...targets.keys}.toList()
+      ..sort((a, b) {
+        final aName = measured[a]?.name ?? targets[a]?.name ?? '';
+        final bName = measured[b]?.name ?? targets[b]?.name ?? '';
+        return aName.compareTo(bName);
+      });
+
+    return AppCard(
+      padding: const EdgeInsets.all(16),
+      child: ids.isEmpty
+          ? const Text(
+              'No additional nutrient measurements or targets yet. '
+              'Log a food with a custom nutrient or set a target in Goals.',
+              style: TextStyle(color: AppColors.textMuted, fontSize: 12),
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (var i = 0; i < ids.length; i++) ...[
+                  if (i > 0) const Divider(height: 24),
+                  _nutrientRow(measured[ids[i]], targets[ids[i]]),
+                ],
+                const SizedBox(height: 12),
+                const Text(
+                  'Progress is calculated from recorded amounts only. '
+                  'Foods with unknown values may make the intake incomplete.',
+                  style: TextStyle(color: AppColors.textMuted, fontSize: 10),
+                ),
+              ],
+            ),
+    );
+  }
+
+  Widget _nutrientRow(ApiCustomNutrientTotal? measured,
+      ApiCustomNutrientGoal? goal) {
+    final hasMeasurement = measured != null;
+    final target = goal?.targetAmount;
+    final amount = measured?.amount;
+    final partial = measured != null &&
+        measured.recordedFoodLogs < measured.totalFoodLogs;
+    final fraction = target != null && amount != null
+        ? (amount / target).clamp(0.0, 1.0).toDouble()
+        : null;
+    final percent = target != null && amount != null
+        ? (amount / target * 100).round()
+        : null;
+    final unit = measured?.unit ?? goal!.unit;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const _IconBadge(
+              icon: Icons.science_outlined,
+              color: AppColors.greenDark,
+              background: Color(0xFFEAF1E9),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    measured?.name ?? goal!.name,
+                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    hasMeasurement
+                        ? 'Recorded in ${measured.recordedFoodLogs} '
+                            'of ${measured.totalFoodLogs} food logs'
+                        : 'No intake measurement recorded today',
+                    style: const TextStyle(
+                      color: AppColors.textMuted, fontSize: 10,
+                    ),
+                  ),
+                  if (partial) ...[
+                    const SizedBox(height: 3),
+                    const Text(
+                      'Partial data - other foods are unknown',
+                      style: TextStyle(color: AppColors.textSecondary, fontSize: 10),
+                    ),
+                  ],
+                  if (measured != null && !measured.isActive) ...[
+                    const SizedBox(height: 3),
+                    const Text(
+                      'Inactive nutrient (historical value)',
+                      style: TextStyle(color: AppColors.textSecondary, fontSize: 10),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Text(
+                  amount == null
+                      ? 'No data'
+                      : '${_displayAmount(amount)} $unit',
+                  style: const TextStyle(
+                    color: AppColors.greenDark,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                if (target != null) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    'Goal ${_displayAmount(target)} $unit',
+                    style: const TextStyle(color: AppColors.textMuted, fontSize: 10),
+                  ),
+                ],
+              ],
+            ),
+          ],
+        ),
+        if (target != null) ...[
+          const SizedBox(height: 9),
+          if (fraction != null) ...[
+            LinearProgressIndicator(
+              value: fraction,
+              minHeight: 6,
+              backgroundColor: const Color(0xFFE5EBE4),
+              valueColor: const AlwaysStoppedAnimation<Color>(AppColors.greenDark),
+            ),
+            const SizedBox(height: 4),
+          ],
+          Text(
+            percent == null
+                ? 'Progress unavailable until intake is recorded'
+                : '$percent% of your daily target'
+                    '${partial ? ' (partial measurements)' : ''}',
+            style: const TextStyle(color: AppColors.textMuted, fontSize: 10),
+          ),
+        ],
+      ],
     );
   }
 }

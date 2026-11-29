@@ -15,6 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from ..database import get_db
+from .custom_nutrient_goals import CustomGoalOut, goals_for_day
 from ..deps import require_user
 from ..models import FoodLog, User, WaterLog
 from ..nutrient_models import FoodLogNutrientValue, NutrientDefinition
@@ -39,6 +40,7 @@ class CustomNutrientTotal(BaseModel):
 class SummaryWithCustom(SummaryOut):
     food_log_count: int = 0
     custom_nutrients: list[CustomNutrientTotal] = Field(default_factory=list)
+    custom_nutrient_goals: list[CustomGoalOut] = Field(default_factory=list)
 
 
 class DayTotalsWithCustom(DayTotals):
@@ -133,6 +135,8 @@ def daily_summary(day: Optional[date] = Query(None), db: Session = Depends(get_d
         goals=goals_out(db, user, d),
         food_log_count=len(logs),
         custom_nutrients=custom.get(d, []),
+        custom_nutrient_goals=[g for g in goals_for_day(db, user.user_id, d)
+                               if g.target_amount is not None],
     )
 
 

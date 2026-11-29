@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../../auth/auth_state.dart';
 import '../../models/food.dart';
 import '../../services/goals_service.dart';
+import '../../services/custom_nutrient_goals_service.dart';
 import '../../state/app_state.dart';
 import '../../theme.dart';
 import '../../widgets/app_widgets.dart';
@@ -34,6 +35,10 @@ class _GoalsScreenState extends State<GoalsScreen> {
   bool _loading = true;
   bool _saving = false;
   String? _error;
+  List<ApiCustomNutrientGoal> _customDefinitions = [];
+  final Map<int, TextEditingController> _customControllers = {};
+  bool _customSaving = false;
+  String? _customError;
 
   @override
   void initState() {
@@ -49,6 +54,9 @@ class _GoalsScreenState extends State<GoalsScreen> {
     _cal.dispose();
     _pro.dispose();
     _water.dispose();
+    for (final controller in _customControllers.values) {
+      controller.dispose();
+    }
     super.dispose();
   }
 
@@ -70,7 +78,25 @@ class _GoalsScreenState extends State<GoalsScreen> {
 
     try {
       final saved = await GoalsService().getGoals(token);
+      List<ApiCustomNutrientGoal> custom = [];
+      String? customError;
+      try {
+        custom = await CustomNutrientGoalsService().getGoals(token);
+      } catch (e) {
+        debugPrint('Custom goals load error: $e');
+        customError = 'Could not load additional goals. Check the 2B.5 '
+            'migration and FastAPI, then retry.';
+      }
       if (!mounted) return;
+      for (final controller in _customControllers.values) {
+        controller.dispose();
+      }
+      _customControllers.clear();
+      for (final goal in custom) {
+        _customControllers[goal.nutrientId] = TextEditingController(
+          text: goal.targetAmount?.toString() ?? '',
+        );
+      }
       setState(() {
         _cal.text = '${saved['calories']}';
         _pro.text = '${saved['protein_g']}';
@@ -78,6 +104,8 @@ class _GoalsScreenState extends State<GoalsScreen> {
         _diets = (saved['diets'] as List<dynamic>).cast<String>().toSet();
         _allergies =
             (saved['allergies'] as List<dynamic>).cast<String>().toSet();
+        _customDefinitions = custom;
+        _customError = customError;
         _loading = false;
       });
     } catch (e) {
@@ -153,6 +181,106 @@ class _GoalsScreenState extends State<GoalsScreen> {
     }
   }
 
+  Future<void> _saveCustomGoals() async {
+    if (_loading || _saving || _customSaving || _customDefinitions.isEmpty) return;
+    final targets = <int, double?>{};
+    for (final goal in _customDefinitions) {
+      final raw = _customControllers[goal.nutrientId]!.text.trim();
+      if (raw.isEmpty) {
+        targets[goal.nutrientId] = null; // Clear an existing goal.
+        continue;
+      }
+      // MySQL decimal(12,4) and Pydantic allow at most four decimals.
+      final value = double.tryParse(raw);
+      if (!RegExp(r'^\d+(?:\.\d{1,4})?$').hasMatch(raw) ||
+          value == null ||
+          value <= 0 ||
+          value > 1000000) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('Enter a positive ${goal.name} goal (up to four '
+              'decimal places), or leave it blank to clear the goal.'),
+        ));
+        return;
+      }
+      targets[goal.nutrientId] = value;
+    }
+
+    final token = context.read<AuthState>().accessToken;
+    if (token == null || token.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Please log in again.')),
+      );
+      return;
+    }
+
+    setState(() => _customSaving = true);
+    try {
+      final saved = await CustomNutrientGoalsService().saveGoals(
+        accessToken: token,
+        targets: targets,
+      );
+      if (!mounted) return;
+      setState(() {
+        _customDefinitions = saved;
+        _customError = null;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Additional nutrient goals saved to MySQL.'),
+      ));
+    } catch (e) {
+      debugPrint('Custom goals save error: $e');
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not save additional goals: $e')),
+      );
+    } finally {
+      if (mounted) setState(() => _customSaving = false);
+    }
+  }
+
+  Widget _customGoalSection() => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          fieldLabel('Additional nutrient goals (optional)'),
+          const Text(
+            'Targets are per day. Leave a field empty to remove its target. '
+            'These are user-defined targets, not medical recommendations.',
+            style: TextStyle(fontSize: 12, color: AppColors.textMuted),
+          ),
+          const SizedBox(height: 10),
+          if (_customError != null) ...[
+            Text(_customError!, style: const TextStyle(color: Colors.red)),
+            TextButton(onPressed: _loadGoals, child: const Text('Retry loading')),
+          ] else if (_customDefinitions.isEmpty)
+            const Text(
+              'No active additional nutrients are configured by the admin.',
+              style: TextStyle(fontSize: 12, color: AppColors.textMuted),
+            )
+          else ...[
+            for (final goal in _customDefinitions) ...[
+              _numField(
+                'Daily ${goal.name} target',
+                _customControllers[goal.nutrientId]!,
+                goal.unit,
+              ),
+              const SizedBox(height: 8),
+            ],
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: _customSaving || _saving ? null : _saveCustomGoals,
+              icon: _customSaving
+                  ? const SizedBox(
+                      height: 16,
+                      width: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.save_outlined),
+              label: const Text('Save additional nutrient goals'),
+            ),
+          ],
+        ],
+      );
+
   Widget _chips(List<String> options, Set<String> selected) => Wrap(
         spacing: 8,
         runSpacing: 4,
@@ -225,6 +353,8 @@ class _GoalsScreenState extends State<GoalsScreen> {
                     _chips(_dietOptions, _diets),
                     fieldLabel('Food allergies'),
                     _chips(_allergyOptions, _allergies),
+                    const SizedBox(height: 20),
+                    _customGoalSection(),
                     const SizedBox(height: 24),
                     ElevatedButton(
                       style: primaryButtonStyle(),

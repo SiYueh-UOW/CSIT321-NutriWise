@@ -1,7 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from .routers import admin, auth, food_logs, food_nutrient_values, foods, me, nutrient_definitions, recipes, recommendations, summary, water
+from .routers import custom_nutrient_goals, admin, auth, food_logs, food_nutrient_values, foods, me, nutrient_definitions, recipes, recommendations, summary, water
 from .system_error_audit import install_system_error_audit
 
 app = FastAPI(title="NutriWise API", version="0.1.0")
@@ -15,7 +15,7 @@ install_system_error_audit(app)
 # Before deploying, replace "*" with your real front-end origin(s).
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
-for r in (auth.router, me.router, foods.router, food_logs.router, water.router, summary.router, recommendations.router, recipes.router, admin.router, nutrient_definitions.router, food_nutrient_values.router):
+for r in (auth.router, me.router, foods.router, food_logs.router, water.router, summary.router, recommendations.router, recipes.router, admin.router, nutrient_definitions.router, food_nutrient_values.router, custom_nutrient_goals.router):
     app.include_router(r)
 
 

@@ -4,6 +4,7 @@ import 'package:http/http.dart' as http;
 
 import 'food_log_service.dart';
 import 'nutrition_service.dart';
+import 'custom_nutrient_goals_service.dart';
 
 /// One custom nutrient measured from saved food-log snapshots.
 /// Coverage can be partial: a missing food-log measurement is NOT zero.
@@ -45,11 +46,13 @@ class ApiCustomNutrientTotal {
 class ApiDetailedSummary {
   final DailyNutritionSummary summary;
   final List<ApiCustomNutrientTotal> customNutrients;
+  final List<ApiCustomNutrientGoal> customNutrientGoals;
   final int foodLogCount;
 
   const ApiDetailedSummary({
     required this.summary,
     required this.customNutrients,
+    required this.customNutrientGoals,
     required this.foodLogCount,
   });
 }
@@ -156,6 +159,11 @@ class ReportsService {
     return ApiDetailedSummary(
       summary: DailyNutritionSummary.fromJson(body),
       customNutrients: _parseCustomNutrients(body['custom_nutrients']),
+      customNutrientGoals: (body['custom_nutrient_goals'] as List<dynamic>? ?? [])
+          .map((item) => ApiCustomNutrientGoal.fromJson(
+                Map<String, dynamic>.from(item as Map),
+              ))
+          .toList(),
       foodLogCount: (body['food_log_count'] as num?)?.toInt() ?? 0,
     );
   }
