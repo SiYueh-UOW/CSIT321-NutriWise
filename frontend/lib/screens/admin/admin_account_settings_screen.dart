@@ -13,8 +13,9 @@ import '../../widgets/simple_form_screen.dart';
 /// app-user (USER role) accounts only (see backend/app/routers/me.py, whose
 /// router-level dependency is require_user), so it 403s for an admin.
 /// The sign-in email is shown for reference only — the backend does not
-/// currently support changing it from here. Changing the admin's own
-/// password is not supported yet either — see the TODO in _save() below.
+/// currently support changing it from here. The password fields are kept
+/// in the UI to show the feature, but changing the admin's own password
+/// isn't wired to the backend yet — see the TODO in _save() below.
 class AdminAccountSettingsScreen extends StatefulWidget {
   const AdminAccountSettingsScreen({super.key});
 
@@ -25,6 +26,8 @@ class AdminAccountSettingsScreen extends StatefulWidget {
 class _AdminAccountSettingsScreenState extends State<AdminAccountSettingsScreen> {
   final _nameController = TextEditingController();
   final _emailController = TextEditingController();
+  final _currentPasswordController = TextEditingController();
+  final _newPasswordController = TextEditingController();
   final _service = AdminAccountManagementService();
 
   AdminAccountRecord? _record;
@@ -42,6 +45,8 @@ class _AdminAccountSettingsScreenState extends State<AdminAccountSettingsScreen>
   void dispose() {
     _nameController.dispose();
     _emailController.dispose();
+    _currentPasswordController.dispose();
+    _newPasswordController.dispose();
     super.dispose();
   }
 
@@ -86,24 +91,39 @@ class _AdminAccountSettingsScreenState extends State<AdminAccountSettingsScreen>
       showErrorMessage(context, 'Please enter a full name.');
       return;
     }
-    // TODO: there is no backend endpoint yet for an admin to change their
-    // own password (/me/change-password is restricted to app-user accounts
-    // only — see backend/app/routers/me.py's router-level require_user
-    // dependency — and there is no equivalent under /admin). Steps to wire
-    // this up once the backend team adds one, and to bring back a password
-    // section on this screen:
-    //   1. Add e.g. POST /admin/me/change-password (current_password,
-    //      new_password) that verifies the admin's current password,
-    //      hashes the new one, and increments token_version the same way
-    //      backend/app/routers/me.py's change_password() already does for
-    //      app users (see that function for the exact pattern to copy).
-    //   2. Add a matching method to a service here, e.g.:
-    //        Future<void> changeAdminPassword(String token, {required String currentPassword, required String newPassword}) async { ... }
-    //   3. Add "Current password"/"New password" AppFormFields back to the
-    //      fields list in build() below, and call the new method here in a
-    //      try/catch; on success, log the admin out and redirect to
-    //      '/login' (same pattern as the user-side change_password_screen.dart),
-    //      since the password changed.
+    final newPassword = _newPasswordController.text;
+    final currentPassword = _currentPasswordController.text;
+    if (newPassword.isNotEmpty || currentPassword.isNotEmpty) {
+      if (currentPassword.isEmpty) {
+        showErrorMessage(context, 'Enter your current password to set a new one.');
+        return;
+      }
+      if (newPassword.length < 8) {
+        showErrorMessage(context, 'New password must be at least 8 characters.');
+        return;
+      }
+      // TODO: there is no backend endpoint yet for an admin to change their
+      // own password (/me/change-password is restricted to app-user
+      // accounts only — see backend/app/routers/me.py's router-level
+      // require_user dependency — and there is no equivalent under
+      // /admin). The fields above are kept in the UI on purpose (for demo/
+      // presentation), but there is nothing to call yet. Steps to wire this
+      // up once the backend team adds an endpoint:
+      //   1. Add e.g. POST /admin/me/change-password (current_password,
+      //      new_password) that verifies the admin's current password,
+      //      hashes the new one, and increments token_version the same way
+      //      backend/app/routers/me.py's change_password() already does for
+      //      app users (see that function for the exact pattern to copy).
+      //   2. Add a matching method to a service here, e.g.:
+      //        Future<void> changeAdminPassword(String token, {required String currentPassword, required String newPassword}) async { ... }
+      //   3. Call it below in a try/catch alongside the name update; on
+      //      success, log the admin out and redirect to '/login' (same
+      //      pattern as the user-side change_password_screen.dart), since
+      //      the password changed.
+      showErrorMessage(context,
+          'Password changes aren\'t wired to the backend yet — there\'s no endpoint for an admin to change their own password.');
+      return;
+    }
 
     setState(() => _saving = true);
     try {
@@ -156,12 +176,17 @@ class _AdminAccountSettingsScreenState extends State<AdminAccountSettingsScreen>
             style: TextStyle(fontSize: 11, color: Colors.grey),
           ),
         ),
-        const Padding(
-          padding: EdgeInsets.only(top: 4),
-          child: Text(
-            'Changing your admin password from this screen is not available yet.',
-            style: TextStyle(fontSize: 11, color: Colors.grey),
-          ),
+        AppFormField(
+          label: 'Current password',
+          hint: 'Required only if setting a new password',
+          controller: _currentPasswordController,
+          obscure: true,
+        ),
+        AppFormField(
+          label: 'New password',
+          hint: 'Leave blank to keep current password',
+          controller: _newPasswordController,
+          obscure: true,
         ),
       ],
       onSave: _saving ? () {} : _save,
