@@ -1,8 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import '../../auth/auth_state.dart';
+import '../../services/admin_settings_service.dart';
 import '../../theme.dart';
 
-/// US#19 — Manage external API configurations (recipe/food data services)
-/// so those integrations keep working.
+/// US#19 — Manage external API configuration metadata.
+/// The original colored cards and text-field styling are preserved.
+/// Keys must be configured on the FastAPI host, not entered into Flutter.
 class ApiConfigScreen extends StatefulWidget {
   const ApiConfigScreen({super.key});
 
@@ -11,11 +15,24 @@ class ApiConfigScreen extends StatefulWidget {
 }
 
 class _ApiConfigScreenState extends State<ApiConfigScreen> {
-  // TODO: pre-fill these from the backend's current external API config.
-  final _recipeEndpointController = TextEditingController(text: 'https://api.recipedata.example.com/v2');
-  final _recipeKeyController = TextEditingController(text: '••••••••••••3F2A');
-  final _foodEndpointController = TextEditingController(text: 'https://api.fooddb.example.com/v1');
-  final _foodKeyController = TextEditingController(text: '••••••••••••91CE');
+  final _recipeEndpointController = TextEditingController();
+  final _recipeKeyController = TextEditingController();
+  final _foodEndpointController = TextEditingController();
+  final _foodKeyController = TextEditingController();
+  final _api = AdminSettingsService();
+
+  bool _recipeEnabled = false;
+  bool _foodEnabled = false;
+  bool _recipeKeyReady = false;
+  bool _foodKeyReady = false;
+  bool _busy = true;
+  bool _loaded = false;
+
+  @override
+  void initState() {
+    super.initState();
+    Future.microtask(_load);
+  }
 
   @override
   void dispose() {
@@ -26,10 +43,113 @@ class _ApiConfigScreenState extends State<ApiConfigScreen> {
     super.dispose();
   }
 
-  void _handleSave() {
-    // TODO: call backend to update the external API configuration with
-    // the endpoint/key values above. Show an error with retry if it fails.
-    Navigator.pop(context);
+  Future<void> _load() async {
+    try {
+      final token = context.read<AuthState>().accessToken;
+      if (token == null) throw StateError('Please log in as an admin.');
+      final data = await _api.getExternalConfigs(token);
+      final recipe = data['recipe'] ?? <String, dynamic>{};
+      final food = data['food'] ?? <String, dynamic>{};
+      if (!mounted) return;
+      setState(() {
+        _recipeEndpointController.text = recipe['base_url']?.toString() ?? '';
+        _recipeKeyController.text = recipe['api_key_env_var']?.toString() ?? '';
+        _recipeEnabled = recipe['is_enabled'] == true;
+        _recipeKeyReady = recipe['key_configured'] == true;
+        _foodEndpointController.text = food['base_url']?.toString() ?? '';
+        _foodKeyController.text = food['api_key_env_var']?.toString() ?? '';
+        _foodEnabled = food['is_enabled'] == true;
+        _foodKeyReady = food['key_configured'] == true;
+        _loaded = true;
+      });
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not load external API settings: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  bool _hasConfiguration(
+    TextEditingController url,
+    TextEditingController key,
+    bool enabled,
+  ) => url.text.trim().isNotEmpty || key.text.trim().isNotEmpty || enabled;
+
+  bool _validConfiguration(String url, String key) {
+    final uri = Uri.tryParse(url);
+    if (uri == null || uri.scheme != 'https' || uri.host.isEmpty ||
+        uri.userInfo.isNotEmpty || uri.hasFragment) {
+      return false;
+    }
+    return key.isEmpty || RegExp(r'^[A-Z][A-Z0-9_]*$').hasMatch(key);
+  }
+
+  Future<void> _handleSave() async {
+    if (_busy || !_loaded) return;
+    final recipeUrl = _recipeEndpointController.text.trim();
+    final recipeKey = _recipeKeyController.text.trim();
+    final foodUrl = _foodEndpointController.text.trim();
+    final foodKey = _foodKeyController.text.trim();
+    final saveRecipe = _hasConfiguration(
+      _recipeEndpointController, _recipeKeyController, _recipeEnabled);
+    final saveFood = _hasConfiguration(
+      _foodEndpointController, _foodKeyController, _foodEnabled);
+
+    if (!saveRecipe && !saveFood) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Enter at least one provider configuration.')),
+      );
+      return;
+    }
+    if ((saveRecipe && !_validConfiguration(recipeUrl, recipeKey)) ||
+        (saveFood && !_validConfiguration(foodUrl, foodKey))) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text(
+          'Each configured provider needs a valid HTTPS URL. '
+          'Key variable names must use capital letters, numbers and underscores.',
+        )),
+      );
+      return;
+    }
+
+    setState(() => _busy = true);
+    try {
+      final token = context.read<AuthState>().accessToken;
+      if (token == null) throw StateError('Please log in as an admin.');
+      // An unused provider can remain blank; don't force a fictional endpoint.
+      if (saveRecipe) {
+        await _api.setExternalConfig(token, 'recipe',
+          baseUrl: recipeUrl, apiKeyEnvVar: recipeKey, enabled: _recipeEnabled);
+      }
+      if (saveFood) {
+        await _api.setExternalConfig(token, 'food',
+          baseUrl: foodUrl, apiKeyEnvVar: foodKey, enabled: _foodEnabled);
+      }
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('External API settings saved')),
+      );
+      Navigator.pop(context);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not save API settings: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  String _status(bool enabled, bool hasUrl, bool keyReady) {
+    if (!hasUrl) return 'Not configured';
+    if (!enabled) return 'Disabled';
+    if (!keyReady) return 'Key missing';
+    return 'Configured'; // Not a live connection test.
   }
 
   @override
@@ -53,12 +173,14 @@ class _ApiConfigScreenState extends State<ApiConfigScreen> {
                   const Text('RECIPE DATA SERVICE', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.textMuted)),
                   const SizedBox(height: 10),
                   _serviceCard(
-                    statusLabel: 'Connected',
+                    statusLabel: _status(_recipeEnabled, _recipeEndpointController.text.trim().isNotEmpty, _recipeKeyReady),
                     statusColor: AppColors.green,
                     statusBg: const Color(0xFFE7F0EA),
                     endpointController: _recipeEndpointController,
                     keyController: _recipeKeyController,
-                    footer: const Text('Last successful check: 12 minutes ago', style: TextStyle(fontSize: 11, color: AppColors.textMuted)),
+                    enabled: _recipeEnabled,
+                    onEnabledChanged: (v) => setState(() => _recipeEnabled = v),
+                    footer: const Text('Configuration only. Provider connectivity is not tested.', style: TextStyle(fontSize: 11, color: AppColors.textMuted)),
                     cardColor: Colors.white,
                     cardBorder: AppColors.cardBorder,
                   ),
@@ -66,12 +188,14 @@ class _ApiConfigScreenState extends State<ApiConfigScreen> {
                   const Text('FOOD DATABASE SERVICE', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.textMuted)),
                   const SizedBox(height: 10),
                   _serviceCard(
-                    statusLabel: 'Key expiring soon',
+                    statusLabel: _status(_foodEnabled, _foodEndpointController.text.trim().isNotEmpty, _foodKeyReady),
                     statusColor: const Color(0xFF9A5A30),
                     statusBg: const Color(0xFFF6DCC4),
                     endpointController: _foodEndpointController,
                     keyController: _foodKeyController,
-                    footer: const Text('Expires in 6 days — update the key before it lapses.', style: TextStyle(fontSize: 11, color: Color(0xFF7A4A28))),
+                    enabled: _foodEnabled,
+                    onEnabledChanged: (v) => setState(() => _foodEnabled = v),
+                    footer: const Text('Set the API key on the backend server. No live connection check has run.', style: TextStyle(fontSize: 11, color: Color(0xFF7A4A28))),
                     cardColor: const Color(0xFFFBEADF),
                     cardBorder: const Color(0xFFF0CBAE),
                   ),
@@ -83,13 +207,13 @@ class _ApiConfigScreenState extends State<ApiConfigScreen> {
               child: SizedBox(
                 height: 48,
                 child: ElevatedButton(
-                  onPressed: _handleSave,
+                  onPressed: _busy || !_loaded ? null : _handleSave,
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppColors.green,
                     foregroundColor: Colors.white,
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                   ),
-                  child: const Text('Save changes', style: TextStyle(fontWeight: FontWeight.w600)),
+                  child: Text(_busy ? 'Loading...' : 'Save changes', style: const TextStyle(fontWeight: FontWeight.w600)),
                 ),
               ),
             ),
@@ -105,6 +229,8 @@ class _ApiConfigScreenState extends State<ApiConfigScreen> {
     required Color statusBg,
     required TextEditingController endpointController,
     required TextEditingController keyController,
+    required bool enabled,
+    required ValueChanged<bool> onEnabledChanged,
     required Widget footer,
     required Color cardColor,
     required Color cardBorder,
@@ -135,20 +261,32 @@ class _ApiConfigScreenState extends State<ApiConfigScreen> {
           const SizedBox(height: 6),
           _inlineField(endpointController),
           const SizedBox(height: 12),
-          const Text('API key', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+          const Text('API key env var (not the secret)', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
           const SizedBox(height: 6),
-          _inlineField(keyController, obscure: true),
+          _inlineField(keyController),
           const SizedBox(height: 12),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Text('Enable provider', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+              Switch(
+                value: enabled,
+                onChanged: _busy || !_loaded ? null : onEnabledChanged,
+                activeColor: AppColors.green,
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
           footer,
         ],
       ),
     );
   }
 
-  Widget _inlineField(TextEditingController controller, {bool obscure = false}) {
+  Widget _inlineField(TextEditingController controller) {
     return TextField(
       controller: controller,
-      obscureText: obscure,
+      enabled: !_busy && _loaded,
       style: const TextStyle(fontSize: 13),
       decoration: InputDecoration(
         isDense: true,

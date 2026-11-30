@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../../theme.dart';
+import '../../services/password_recovery_service.dart';
 
 /// Verify Reset Code (Step 2 of 3). Covers US#41.
+/// Restores the original six individual code boxes and green Verify button.
 class VerifyResetCodeScreen extends StatefulWidget {
   const VerifyResetCodeScreen({super.key});
 
@@ -10,23 +13,80 @@ class VerifyResetCodeScreen extends StatefulWidget {
 }
 
 class _VerifyResetCodeScreenState extends State<VerifyResetCodeScreen> {
-  final List<TextEditingController> _digits = List.generate(6, (_) => TextEditingController());
+  final List<TextEditingController> _digits =
+      List.generate(6, (_) => TextEditingController());
+  final List<FocusNode> _focusNodes = List.generate(6, (_) => FocusNode());
+  bool _busy = false;
 
   @override
   void dispose() {
-    for (final c in _digits) {
-      c.dispose();
+    for (final controller in _digits) {
+      controller.dispose();
+    }
+    for (final focus in _focusNodes) {
+      focus.dispose();
     }
     super.dispose();
   }
 
-  void _verify() {
-    // TODO: call the backend to verify the 6-digit reset code.
-    Navigator.pushNamed(context, '/reset-password');
+  String? _email() {
+    final args = ModalRoute.of(context)?.settings.arguments;
+    return args is String ? args : null;
   }
 
-  void _resend() {
-    // TODO: call the backend to resend the reset code.
+  Future<void> _verify() async {
+    if (_busy) return;
+    final email = _email();
+    if (email == null || email.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Please start from Forgot password.')),
+      );
+      return;
+    }
+    final code = _digits.map((controller) => controller.text).join();
+    if (!RegExp(r'^\d{6}$').hasMatch(code)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Enter all six digits of the reset code.')),
+      );
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      await PasswordRecoveryService().verify(email, code);
+      if (!mounted) return;
+      Navigator.pushNamed(context, '/reset-password',
+        arguments: {'email': email, 'code': code});
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not verify reset code: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _resend() async {
+    if (_busy) return;
+    final email = _email();
+    if (email == null || email.isEmpty) return;
+    setState(() => _busy = true);
+    try {
+      await PasswordRecoveryService().sendCode(email);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('If an account exists, a new code will be emailed.')),
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not resend code: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   @override
@@ -74,8 +134,18 @@ class _VerifyResetCodeScreenState extends State<VerifyResetCodeScreen> {
                           width: 44, height: 56,
                           child: TextField(
                             controller: _digits[i],
+                            focusNode: _focusNodes[i],
+                            enabled: !_busy,
+                            onChanged: (value) {
+                              if (value.isNotEmpty && i < 5) {
+                                _focusNodes[i + 1].requestFocus();
+                              } else if (value.isEmpty && i > 0) {
+                                _focusNodes[i - 1].requestFocus();
+                              }
+                            },
                             textAlign: TextAlign.center,
                             keyboardType: TextInputType.number,
+                            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                             maxLength: 1,
                             style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
                             decoration: InputDecoration(
@@ -91,7 +161,7 @@ class _VerifyResetCodeScreenState extends State<VerifyResetCodeScreen> {
                     const SizedBox(height: 18),
                     Center(
                       child: TextButton(
-                        onPressed: _resend,
+                        onPressed: _busy ? null : _resend,
                         child: const Text('Resend', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
                       ),
                     ),
@@ -101,8 +171,8 @@ class _VerifyResetCodeScreenState extends State<VerifyResetCodeScreen> {
                       height: 50,
                       child: ElevatedButton(
                         style: ElevatedButton.styleFrom(backgroundColor: AppColors.green, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
-                        onPressed: _verify,
-                        child: const Text('Verify', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+                        onPressed: _busy ? null : _verify,
+                        child: Text(_busy ? 'Checking...' : 'Verify', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
                       ),
                     ),
                   ],

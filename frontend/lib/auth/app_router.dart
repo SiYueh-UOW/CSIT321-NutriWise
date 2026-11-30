@@ -4,7 +4,7 @@ import 'auth_state.dart';
 import 'access_denied_screen.dart';
 import 'login_screen.dart';
 import 'signup_screen.dart';
-import 'forgot_password_screen.dart';
+import '../screens/user/forgot_password_screen.dart';
 
 // Admin
 import '../screens/admin/admin_account_settings_screen.dart';

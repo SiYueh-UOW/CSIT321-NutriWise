@@ -2,6 +2,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from .config import settings
+from .routers import account_recovery, admin_preferences, google_auth
 
 from .routers import custom_nutrient_goals, admin, auth, food_logs, food_nutrient_values, foods, me, nutrient_definitions, recipes, recommendations, summary, water
 from .system_error_audit import install_system_error_audit
@@ -27,6 +28,9 @@ app.add_middleware(
 )
 
 for r in (auth.router, me.router, foods.router, food_logs.router, water.router, summary.router, recommendations.router, recipes.router, admin.router, nutrient_definitions.router, food_nutrient_values.router, custom_nutrient_goals.router):
+    app.include_router(r)
+
+for r in (account_recovery.router, admin_preferences.router, google_auth.router):
     app.include_router(r)
 
 

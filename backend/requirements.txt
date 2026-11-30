@@ -8,3 +8,5 @@ bcrypt>=4.1
 pydantic-settings>=2.2
 email-validator>=2.1
 tzdata>=2024.1          # time zone data on Windows
+google-auth>=2.35  # verify Google ID tokens on FastAPI server
+requests>=2.32

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../theme.dart';
 import 'auth_state.dart';
+import 'google_sign_in_action.dart';
 import '../services/food_service.dart';
 
 /// Login — the one screen shared by App Users and System Admins.
@@ -69,6 +70,25 @@ class _LoginScreenState extends State<LoginScreen> {
       if (mounted) {
         setState(() => _isLoading = false);
       }
+    }
+  }
+
+  // Uses the same home-route logic as email/password login.
+  Future<void> _handleGoogleToken(String idToken) async {
+    if (_isLoading) return;
+    setState(() => _isLoading = true);
+    try {
+      final auth = context.read<AuthState>();
+      await auth.loginWithGoogleIdToken(idToken);
+      if (!mounted) return;
+      Navigator.pushReplacementNamed(context, auth.homeRoute);
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(error.toString())),
+      );
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
     }
   }
 
@@ -211,31 +231,9 @@ class _LoginScreenState extends State<LoginScreen> {
 
               SizedBox(
                 height: 48,
-                child: OutlinedButton.icon(
-                  onPressed: () {
-                    // TODO: wire up Google sign-in.
-                  },
-                  icon: const Icon(
-                    Icons.g_mobiledata,
-                    size: 22,
-                    color: AppColors.textPrimary,
-                  ),
-                  label: const Text(
-                    'Continue with Google',
-                    style: TextStyle(
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.textPrimary,
-                    ),
-                  ),
-                  style: OutlinedButton.styleFrom(
-                    side: const BorderSide(
-                      color: AppColors.cardBorder,
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
-                ),
+                // Google's browser button is provider-rendered. Keep the
+                // original 48px space and all surrounding NutriWise styling.
+                child: GoogleSignInAction(onIdToken: _handleGoogleToken),
               ),
 
               const Spacer(),
