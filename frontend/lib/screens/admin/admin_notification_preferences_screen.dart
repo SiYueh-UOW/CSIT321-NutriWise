@@ -58,14 +58,28 @@ class _AdminNotificationPreferencesScreenState extends State<AdminNotificationPr
         ),
       ],
       onSave: () {
-        // TODO: send the updated preferences to the backend, e.g.:
-        //   await ApiService.updateAdminNotificationPreferences({
-        //     'newRegistrations': _newRegistrations,
-        //     'suspiciousActivity': _suspiciousActivity,
-        //     'flaggedContent': _flaggedContent,
-        //     'systemErrors': _systemErrors,
-        //     'weeklySummary': _weeklySummary,
-        //   });
+        // TODO: send the updated preferences to the backend (there is no
+        // admin-notification-preferences endpoint yet). Steps to wire this
+        // up once the backend team adds one:
+        //   1. Add a method to a new/admin settings service, e.g.:
+        //        Future<void> updateNotificationPreferences(String token, Map<String, bool> prefs) async { ... }
+        //      that PUTs the map below to e.g. /admin/notification-preferences.
+        //   2. Load the saved values in initState() the same way (GET the
+        //      same endpoint) instead of the hardcoded defaults above.
+        //   3. Call it here in a try/catch before popping:
+        //        try {
+        //          await AdminSettingsService().updateNotificationPreferences(token, {
+        //            'newRegistrations': _newRegistrations,
+        //            'suspiciousActivity': _suspiciousActivity,
+        //            'flaggedContent': _flaggedContent,
+        //            'systemErrors': _systemErrors,
+        //            'weeklySummary': _weeklySummary,
+        //          });
+        //          showSuccessMessage(context, 'Preferences saved.');
+        //        } catch (e) {
+        //          showErrorMessage(context, 'Could not save preferences: $e');
+        //          return;
+        //        }
         Navigator.pop(context);
       },
     );

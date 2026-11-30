@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../theme.dart';
+import '../../widgets/app_message.dart';
 
 /// Verify Reset Code (Step 2 of 3). Covers US#41.
 class VerifyResetCodeScreen extends StatefulWidget {
@@ -21,12 +22,38 @@ class _VerifyResetCodeScreenState extends State<VerifyResetCodeScreen> {
   }
 
   void _verify() {
-    // TODO: call the backend to verify the 6-digit reset code.
+    final code = _digits.map((c) => c.text).join();
+    if (code.length != 6 || !RegExp(r'^\d{6}$').hasMatch(code)) {
+      showErrorMessage(context, 'Enter the 6-digit code from your email.');
+      return;
+    }
+    // TODO: call the backend to verify the 6-digit reset code (endpoint does
+    // not exist yet). Steps to wire this up once the backend team adds it:
+    //   1. Add a method such as:
+    //        Future<void> verifyResetCode(String email, String code) async { ... }
+    //      that POSTs { "email": ..., "code": code } to e.g. /auth/verify-reset-code.
+    //      The email needs to be passed in from ForgotPasswordScreen as a
+    //      route argument (Navigator.pushNamed(context, '/verify-reset-code',
+    //      arguments: email)) since this screen does not currently receive it.
+    //   2. Call it in a try/catch and only navigate on success:
+    //        try {
+    //          await PasswordResetService().verifyResetCode(email, code);
+    //        } catch (e) {
+    //          showErrorMessage(context, 'Incorrect or expired code: $e');
+    //          return;
+    //        }
     Navigator.pushNamed(context, '/reset-password');
   }
 
   void _resend() {
-    // TODO: call the backend to resend the reset code.
+    // TODO: call the backend to resend the reset code (endpoint does not
+    // exist yet). Once added, call it here and show a confirmation, e.g.:
+    //   try {
+    //     await PasswordResetService().requestPasswordReset(email);
+    //     showSuccessMessage(context, 'A new code has been sent.');
+    //   } catch (e) {
+    //     showErrorMessage(context, 'Could not resend code: $e');
+    //   }
   }
 
   @override

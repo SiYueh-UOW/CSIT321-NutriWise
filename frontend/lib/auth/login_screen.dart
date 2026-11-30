@@ -2,6 +2,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../theme.dart';
+import '../widgets/app_message.dart';
 import 'auth_state.dart';
 import '../services/food_service.dart';
 
@@ -30,11 +31,7 @@ class _LoginScreenState extends State<LoginScreen> {
     final password = _passwordController.text;
 
     if (email.isEmpty || password.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Please enter your email and password'),
-        ),
-      );
+      showErrorMessage(context, 'Please enter your email and password');
       return;
     }
 
@@ -62,9 +59,7 @@ class _LoginScreenState extends State<LoginScreen> {
     } catch (e) {
       if (!mounted) return;
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.toString())),
-      );
+      showErrorMessage(context, e.toString().replaceFirst('Exception: ', ''));
     } finally {
       if (mounted) {
         setState(() => _isLoading = false);
@@ -129,7 +124,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
               _buildLabel('Password'),
               const SizedBox(height: 6),
-              _buildInput(_passwordController, '••••••••', true),
+              _buildInput(_passwordController, 'Enter your password', true),
 
               const SizedBox(height: 8),
 
@@ -213,7 +208,21 @@ class _LoginScreenState extends State<LoginScreen> {
                 height: 48,
                 child: OutlinedButton.icon(
                   onPressed: () {
-                    // TODO: wire up Google sign-in.
+                    // TODO: wire up Google sign-in (there is no Google OAuth
+                    // support on the backend yet — /auth/login only accepts
+                    // email + password). Steps to wire this up once the
+                    // backend team adds it:
+                    //   1. Add the google_sign_in package and backend
+                    //      endpoint (e.g. POST /auth/google with the Google
+                    //      ID token), returning the same access-token shape
+                    //      /auth/login already returns.
+                    //   2. Call it here, then feed the result into
+                    //      AuthState the same way the email/password login
+                    //      above does (context.read<AuthState>().loginWithTokens(...)
+                    //      or equivalent), and navigate with
+                    //      Navigator.pushNamedAndRemoveUntil(context, auth.homeRoute, (r) => false).
+                    //   3. Show showErrorMessage(context, ...) on failure,
+                    //      matching the pattern used elsewhere on this screen.
                   },
                   icon: const Icon(
                     Icons.g_mobiledata,
@@ -291,6 +300,10 @@ class _LoginScreenState extends State<LoginScreen> {
       obscureText: obscure,
       decoration: InputDecoration(
         hintText: hint,
+        hintStyle: const TextStyle(
+          color: AppColors.textMuted,
+          fontWeight: FontWeight.normal,
+        ),
         filled: true,
         fillColor: Colors.white,
         contentPadding: const EdgeInsets.symmetric(

@@ -11,7 +11,20 @@ class ApiConfigScreen extends StatefulWidget {
 }
 
 class _ApiConfigScreenState extends State<ApiConfigScreen> {
-  // TODO: pre-fill these from the backend's current external API config.
+  // TODO: pre-fill these from the backend's current external API config
+  // (there is no external-API-config endpoint on the backend yet, and the
+  // status labels/footers below — "Connected", "Key expiring soon", "Last
+  // successful check: 12 minutes ago", etc. — are all hardcoded placeholder
+  // text, not real data). Steps to wire this up once the backend team adds
+  // a config endpoint:
+  //   1. Add a method such as:
+  //        Future<ApiConfig> getApiConfig(String token) async { ... }
+  //      that GETs the saved endpoints/keys/status from e.g. /admin/api-config.
+  //   2. Replace the hardcoded initial text below with values loaded in
+  //      initState() (show a loading spinner until the GET returns), and
+  //      replace the hardcoded statusLabel/statusColor/footer text passed
+  //      into _serviceCard(...) in build() with real fields from that
+  //      response instead.
   final _recipeEndpointController = TextEditingController(text: 'https://api.recipedata.example.com/v2');
   final _recipeKeyController = TextEditingController(text: '••••••••••••3F2A');
   final _foodEndpointController = TextEditingController(text: 'https://api.fooddb.example.com/v1');
@@ -28,7 +41,26 @@ class _ApiConfigScreenState extends State<ApiConfigScreen> {
 
   void _handleSave() {
     // TODO: call backend to update the external API configuration with
-    // the endpoint/key values above. Show an error with retry if it fails.
+    // the endpoint/key values above (endpoint does not exist yet). Steps
+    // to wire this up once the backend team adds it:
+    //   1. Add a method such as:
+    //        Future<void> updateApiConfig(String token, {required String recipeEndpoint,
+    //            required String recipeKey, required String foodEndpoint, required String foodKey}) async { ... }
+    //      that PUTs the four field values to e.g. /admin/api-config.
+    //   2. Call it here in a try/catch and only pop on success, e.g.:
+    //        try {
+    //          await ApiConfigService().updateApiConfig(token,
+    //            recipeEndpoint: _recipeEndpointController.text.trim(),
+    //            recipeKey: _recipeKeyController.text.trim(),
+    //            foodEndpoint: _foodEndpointController.text.trim(),
+    //            foodKey: _foodKeyController.text.trim());
+    //          if (!mounted) return;
+    //          showSuccessMessage(context, 'API configuration saved.');
+    //          Navigator.pop(context);
+    //        } catch (e) {
+    //          showErrorMessage(context, 'Could not save API configuration: $e');
+    //        }
+    //      (import '../../widgets/app_message.dart' for the two helpers above.)
     Navigator.pop(context);
   }
 

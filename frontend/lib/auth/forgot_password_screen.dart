@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../theme.dart';
 import '../widgets/app_widgets.dart';
+import '../widgets/app_message.dart';
 
 /// US#41 reset password.
 class ForgotPasswordScreen extends StatefulWidget {
@@ -22,11 +23,25 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
 
   void _send() {
     if (!_email.text.contains('@')) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('Please enter a valid email')));
+      showErrorMessage(context, 'Please enter a valid email');
       return;
     }
-    // TODO: POST /auth/forgot-password on FastAPI
+    // TODO: POST /auth/forgot-password on FastAPI (endpoint does not exist yet).
+    // Steps to wire this up once the backend team adds it:
+    //   1. Add a method to an auth/password-reset service, e.g.
+    //        Future<void> requestPasswordReset(String email) async { ... }
+    //      that POSTs { "email": _email.text.trim() } to /auth/forgot-password.
+    //   2. Call it here inside a try/catch:
+    //        try {
+    //          await PasswordResetService().requestPasswordReset(_email.text.trim());
+    //        } catch (e) {
+    //          showErrorMessage(context, 'Could not send reset code: $e');
+    //          return;
+    //        }
+    //   3. Keep the navigation below unchanged — it already takes the user to
+    //      the existing "Verify code" (Step 2 of 3) and "Reset password"
+    //      (Step 3 of 3) screens, which also have their own backend TODOs.
+    if (!mounted) return;
     setState(() => _sent = true);
   }
 
@@ -51,6 +66,11 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                   const Spacer(),
                   ElevatedButton(
                     style: primaryButtonStyle(),
+                    onPressed: () => Navigator.pushNamed(context, '/verify-reset-code'),
+                    child: const Text('Enter reset code'),
+                  ),
+                  const SizedBox(height: 10),
+                  TextButton(
                     onPressed: () => Navigator.pop(context),
                     child: const Text('Back to login'),
                   ),

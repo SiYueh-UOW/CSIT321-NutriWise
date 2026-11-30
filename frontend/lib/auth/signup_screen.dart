@@ -4,6 +4,7 @@ import '../config/api_config.dart';
 import 'package:flutter/material.dart';
 import '../theme.dart';
 import '../widgets/app_widgets.dart';
+import '../widgets/app_message.dart';
 
 /// US#22 create an account.
 class SignupScreen extends StatefulWidget {
@@ -41,7 +42,7 @@ class _SignupScreenState extends State<SignupScreen> {
       error = 'Passwords do not match';
     }
     if (error != null) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error)));
+      showErrorMessage(context, error);
       return;
     }
     setState(() => _submitting = true);
@@ -66,15 +67,11 @@ class _SignupScreenState extends State<SignupScreen> {
         throw Exception(message);
       }
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Account created. Please log in.')),
-      );
+      showSuccessMessage(context, 'Account created. Please log in.');
       Navigator.pop(context);
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(error.toString().replaceFirst('Exception: ', ''))),
-      );
+      showErrorMessage(context, error.toString().replaceFirst('Exception: ', ''));
     } finally {
       if (mounted) setState(() => _submitting = false);
     }

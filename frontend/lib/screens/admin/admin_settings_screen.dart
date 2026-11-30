@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import '../../auth/auth_state.dart';
 import '../../theme.dart';
 
 /// US#2 — Account & Settings, including Logout.
@@ -9,6 +11,7 @@ class AdminSettingsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final email = context.watch<AuthState>().email ?? 'admin@nutriwise.app';
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
@@ -29,15 +32,15 @@ class AdminSettingsScreen extends StatelessWidget {
                 border: Border.all(color: AppColors.cardBorder),
                 borderRadius: BorderRadius.circular(16),
               ),
-              child: const Row(
+              child: Row(
                 children: [
-                  CircleAvatar(radius: 24, backgroundColor: AppColors.chipBg, child: Icon(Icons.person, color: AppColors.textPrimary)),
-                  SizedBox(width: 12),
+                  const CircleAvatar(radius: 24, backgroundColor: AppColors.chipBg, child: Icon(Icons.person, color: AppColors.textPrimary)),
+                  const SizedBox(width: 12),
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('Admin Account', style: TextStyle(fontWeight: FontWeight.w600)),
-                      Text('admin@nutriwise.app', style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+                      const Text('Admin Account', style: TextStyle(fontWeight: FontWeight.w600)),
+                      Text(email, style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
                     ],
                   ),
                 ],
@@ -51,7 +54,7 @@ class AdminSettingsScreen extends StatelessWidget {
               height: 50,
               child: ElevatedButton.icon(
                 onPressed: () {
-                  // TODO: call your real logout/sign-out logic here, then:
+                  context.read<AuthState>().logout();
                   Navigator.pushNamedAndRemoveUntil(context, '/login', (r) => false);
                 },
                 icon: const Icon(Icons.logout, size: 18),

@@ -10,6 +10,7 @@ import '../../services/water_service.dart';
 import '../../state/app_state.dart';
 import '../../theme.dart';
 import '../../widgets/app_widgets.dart';
+import '../../widgets/app_message.dart';
 import '../../widgets/user_bottom_nav.dart';
 
 /// User dashboard. Real nutrition, goals and water data come from FastAPI.
@@ -95,9 +96,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     } catch (e) {
       debugPrint('>>> WATER SAVE ERROR: $e <<<');
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Could not save water intake.')),
-        );
+        showErrorMessage(context, 'Could not save water intake.');
       }
     } finally {
       if (mounted) setState(() => _waterBusy = false);
@@ -115,9 +114,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     } catch (e) {
       debugPrint('>>> WATER RESET ERROR: $e <<<');
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Could not reset water intake.')),
-        );
+        showErrorMessage(context, 'Could not reset water intake.');
       }
     } finally {
       if (mounted) setState(() => _waterBusy = false);

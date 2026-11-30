@@ -6,6 +6,7 @@ import '../../models/app_models.dart';
 import '../../services/admin_account_management_service.dart';
 import '../../theme.dart';
 import '../../widgets/simple_form_screen.dart';
+import '../../widgets/app_message.dart';
 
 /// UA-05: edit a real account using GET/PATCH /admin/users/{user_id}.
 /// The Accounts list passes UserAccount with a numeric DB ID encoded as text.
@@ -58,9 +59,7 @@ class _UserAccountEditScreenState extends State<UserAccountEditScreen> {
   }
 
   void _message(String message) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
+    showErrorMessage(context, message);
   }
 
   Future<void> _loadAccount() async {
@@ -177,11 +176,8 @@ class _UserAccountEditScreenState extends State<UserAccountEditScreen> {
         roleId: roleId,
       );
       if (!mounted) return;
-      final messenger = ScaffoldMessenger.of(context);
+      showSuccessMessage(context, 'User account updated successfully.');
       Navigator.pop(context, true);
-      messenger.showSnackBar(
-        const SnackBar(content: Text('User account updated successfully.')),
-      );
     } catch (error) {
       if (!mounted) return;
       _message(error.toString().replaceFirst('Exception: ', ''));
@@ -250,11 +246,8 @@ class _UserAccountEditScreenState extends State<UserAccountEditScreen> {
     try {
       await _service.reactivateUser(token, _userId!);
       if (!mounted) return;
-      final messenger = ScaffoldMessenger.of(context);
+      showSuccessMessage(context, 'Account reactivated successfully.');
       Navigator.pop(context, true);
-      messenger.showSnackBar(
-        const SnackBar(content: Text('Account reactivated successfully.')),
-      );
     } catch (error) {
       if (!mounted) return;
       _message(error.toString().replaceFirst('Exception: ', ''));
@@ -349,11 +342,8 @@ class _UserAccountEditScreenState extends State<UserAccountEditScreen> {
     try {
       await _service.deleteUser(token, _userId!);
       if (!mounted) return;
-      final messenger = ScaffoldMessenger.of(context);
+      showSuccessMessage(context, 'Account permanently deleted.');
       Navigator.pop(context, true); // Accounts list refreshes after returning.
-      messenger.showSnackBar(
-        const SnackBar(content: Text('Account permanently deleted.')),
-      );
     } catch (error) {
       if (!mounted) return;
       _message(error.toString().replaceFirst('Exception: ', ''));

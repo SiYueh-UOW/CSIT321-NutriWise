@@ -8,6 +8,7 @@ import '../../models/app_models.dart';
 import '../../services/admin_registered_users_service.dart';
 import '../../theme.dart';
 import '../../widgets/admin_bottom_nav.dart';
+import '../../widgets/app_message.dart';
 
 /// US#9/#12 — Browse and search real MySQL user accounts via GET /admin/users.
 ///
@@ -115,9 +116,7 @@ class _UserAccountsScreenState extends State<UserAccountsScreen> {
     } catch (error) {
       if (!mounted || generation != _requestGeneration) return;
       setState(() => _loadingMore = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not load more accounts: $error')),
-      );
+      showErrorMessage(context, 'Could not load more accounts: $error');
     }
   }
 

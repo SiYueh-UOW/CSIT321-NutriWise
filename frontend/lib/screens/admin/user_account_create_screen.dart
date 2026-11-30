@@ -7,6 +7,7 @@ import '../../auth/auth_state.dart';
 import '../../services/admin_account_management_service.dart';
 import '../../theme.dart';
 import '../../widgets/simple_form_screen.dart';
+import '../../widgets/app_message.dart';
 
 /// US#8 / UA-03 — Admin creates a real user account in MySQL.
 /// Reuses the team's existing SimpleFormScreen styling and navigation.
@@ -81,9 +82,7 @@ class _UserAccountCreateScreenState extends State<UserAccountCreateScreen> {
   }
 
   void _showMessage(String text) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(text)));
+    showErrorMessage(context, text);
   }
 
   Future<void> _save() async {
@@ -155,11 +154,8 @@ class _UserAccountCreateScreenState extends State<UserAccountCreateScreen> {
       );
       if (!mounted) return;
       // The Accounts page already reloads on return from this route.
-      final messenger = ScaffoldMessenger.of(context);
+      showSuccessMessage(context, 'User account created successfully.');
       Navigator.pop(context, true);
-      messenger.showSnackBar(
-        const SnackBar(content: Text('User account created successfully.')),
-      );
     } catch (error) {
       if (!mounted) return;
       _showMessage(error.toString().replaceFirst('Exception: ', ''));

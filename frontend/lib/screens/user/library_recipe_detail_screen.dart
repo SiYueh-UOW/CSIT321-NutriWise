@@ -7,6 +7,7 @@ import 'recipe_edit_screen.dart';
 import '../../theme.dart';
 import '../../widgets/app_widgets.dart';
 import '../../widgets/recipe_log_action.dart';
+import '../../widgets/app_message.dart';
 
 /// MySQL recipe details. Edit/Delete are shown for the recipe's owner only.
 /// Recipe logging is an explicit user action and stores a MySQL snapshot.
@@ -42,16 +43,19 @@ class LibraryRecipeDetailScreen extends StatelessWidget {
     if (confirmed != true || !context.mounted) return;
     final token = context.read<AuthState>().accessToken;
     if (token == null || token.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Please log in again.')));
+      showErrorMessage(context, 'Please log in again.');
       return;
     }
     try {
       await RecipeLibraryService().deleteRecipe(token, recipe.recipeId);
-      if (context.mounted) Navigator.pop(context, true);
+      if (context.mounted) {
+        showSuccessMessage(context, 'Recipe deleted.');
+        Navigator.pop(context, true);
+      }
     } catch (err) {
-      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Delete failed: $err')));
+      if (context.mounted) {
+        showErrorMessage(context, 'Delete failed: $err');
+      }
     }
   }
 

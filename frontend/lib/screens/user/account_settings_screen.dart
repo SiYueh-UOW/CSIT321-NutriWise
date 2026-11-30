@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import '../../auth/auth_state.dart';
 import '../../services/profile_service.dart';
 import '../../theme.dart';
+import '../../widgets/app_message.dart';
 
 /// Account Settings & Logout. Covers US#21, plus an entry to Nutrition
 /// Goals (US#27-31) and the Delete Account danger-zone action (US#25).
@@ -59,9 +60,7 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
       Navigator.pushNamedAndRemoveUntil(context, '/login', (_) => false);
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(error.toString().replaceFirst('Exception: ', ''))),
-      );
+      showErrorMessage(context, error.toString().replaceFirst('Exception: ', ''));
     }
   }
 

@@ -7,6 +7,7 @@ import '../../auth/auth_state.dart';
 import '../../services/admin_food_records_service.dart';
 import '../../theme.dart';
 import '../../widgets/admin_bottom_nav.dart';
+import '../../widgets/app_message.dart';
 
 /// US#13 — Real food catalogue administration from MySQL.
 /// Uses the existing Food/Recipe tabs, cards, Edit and Delete affordances.
@@ -100,9 +101,7 @@ class _FoodRecordsScreenState extends State<FoodRecordsScreen> {
     } catch (error) {
       if (!mounted || requestId != _requestId) return;
       setState(() => _loadingMore = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not load more food records: $error')),
-      );
+      showErrorMessage(context, 'Could not load more food records: $error');
     }
   }
 
@@ -149,15 +148,11 @@ class _FoodRecordsScreenState extends State<FoodRecordsScreen> {
     try {
       await _service.deleteFood(token, record.id);
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Food record deleted.')),
-      );
+      showSuccessMessage(context, 'Food record deleted.');
       await _reload();
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(error.toString().replaceFirst('Exception: ', '')),
-      ));
+      showErrorMessage(context, error.toString().replaceFirst('Exception: ', ''));
     } finally {
       if (mounted) setState(() => _deletingId = null);
     }
