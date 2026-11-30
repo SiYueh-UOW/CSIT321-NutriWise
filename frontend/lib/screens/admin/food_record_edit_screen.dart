@@ -5,6 +5,7 @@ import '../../auth/auth_state.dart';
 import '../../models/app_models.dart';
 import '../../services/admin_food_records_service.dart';
 import '../../theme.dart';
+import '../../widgets/app_message.dart';
 
 /// US#13 — Edit a real food catalogue record (not a local display-only copy).
 class FoodRecordEditScreen extends StatefulWidget {
@@ -140,6 +141,7 @@ class _FoodRecordEditScreenState extends State<FoodRecordEditScreen> {
         proteinG: protein, omega3G: omega3, omega6G: omega6,
       );
       if (!mounted) return;
+      showSuccessMessage(context, 'Food record updated.');
       Navigator.pop(context, true);
     } catch (error) {
       if (!mounted) return;

@@ -5,6 +5,7 @@ import '../../auth/auth_state.dart';
 import '../../models/app_models.dart';
 import '../../services/admin_recipe_records_service.dart';
 import '../../theme.dart';
+import '../../widgets/app_message.dart';
 
 /// US#14 — Edit real recipe metadata; preserves ingredients and nutrient totals.
 /// Linked-food ingredient correction requires a separate structured editor.
@@ -119,6 +120,7 @@ class _RecipeRecordEditScreenState extends State<RecipeRecordEditScreen> {
         servings: servings,
       );
       if (!mounted) return;
+      showSuccessMessage(context, 'Recipe record updated.');
       Navigator.pop(context, true);
     } catch (error) {
       if (!mounted) return;
