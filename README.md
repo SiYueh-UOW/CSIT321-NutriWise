@@ -2,7 +2,7 @@
 
 NutriWise is the CSIT321 Final Year Project (FYP) diet and nutrition application. It uses **Flutter** for user and administrator interfaces, **FastAPI (Python)** for its REST API, and **MySQL** for storage. A key feature is tracking **omega-3 and omega-6** alongside calories, protein, water, and other nutrients.
 
-> **Documentation updated: 1 December 2026.** The main application starts locally, its new API routes have appeared in Swagger, and Flutter analysis has been reported as passing. Password recovery has been tested successfully with **Mailtrap Email Sandbox** on one developer's machine. The **actual admin notification patch has been prepared**, but its installation, SQL migration, and GitHub availability on every teammate's checkout **have not been confirmed**. This is a development build; complete team acceptance testing and cloud deployment remain outstanding.
+> **Documentation updated: 3 December 2026.** The Flutter/FastAPI/MySQL application runs locally, its API routes have appeared in Swagger, and Flutter analysis was reported with no errors after the frontend/backend merge. The developer verified **31 tables** in their local `nutriwise` MySQL database; this count is not automatically shared by Git. Password recovery was successfully tested with **Mailtrap Email Sandbox**. Google OAuth setup, real external food/recipe-provider integration, cloud deployment, and complete team acceptance testing remain outstanding. The later actual admin notification patch has **not** been applied to the confirmed 31-table database.
 
 ## Project layout
 
@@ -21,8 +21,8 @@ CSIT321-NutriWise/
 │   │   ├── models.py                 # Core SQLAlchemy tables
 │   │   ├── schemas.py                # Data models
 │   │   ├── security.py               # Password hashing/JWT
-│   │   ├── notification_models.py    # If notification patch is installed
-│   │   └── jobs/weekly_digest.py     # If notification patch is installed
+│   │   ├── notification_models.py    # Optional: only if later notification patch is installed
+│   │   └── jobs/weekly_digest.py     # Optional: only if later notification patch is installed
 │   ├── database/                     # Base SQL, migrations, database notes
 │   └── tests/
 └── frontend/
@@ -31,7 +31,7 @@ CSIT321-NutriWise/
     │   ├── config/api_config.dart    # Central API base address
     │   ├── screens/                  # User/admin screens
     │   └── services/                 # FastAPI client methods
-    ├── web/index.html                # Google OAuth web client ID metadata
+    ├── web/index.html                # Google OAuth metadata; client ID setup pending
     ├── pubspec.yaml
     └── pubspec.lock
 ```
@@ -40,15 +40,20 @@ CSIT321-NutriWise/
 
 Install Git, Python, MySQL Server 8, the Flutter SDK, and Chrome. On Windows, VS Code and MySQL Workbench are recommended. **Each local MySQL database needs the required schema and migrations:** cloning/pulling GitHub source files does **not** run SQL scripts or share another developer's database contents.
 
-Use your team's agreed branch. The backend work has been developed on `feature/backend-development`, which may not yet be merged to `main`. Before pulling, save or commit your local modifications.
+**Verified database status:** the maintainer currently has **31 tables**. A teammate with **28 tables** must back up their database and apply `backend/database/nutriwise_missing_auth_features.sql` (if not already applied) to add `admin_notification_preferences`, `google_identities`, and `reset_code_attempts`. **Do not rerun the entire base schema on an existing database.** The later `admin_notifications` and `content_flags` tables are **not present** in the verified 31-table schema. See [database setup and migration order](backend/database/README.md).
+
+Use the team-approved branch. Backend development originally took place on `feature/backend-development`; changes appear in `main` **only after the pull request has been merged**. Before switching branches or pulling, check for local modifications.
 
 ```powershell
 git status
+git fetch origin
 git branch --show-current
-git pull --ff-only origin feature/backend-development
+# If the pull request is merged and you want the team-integrated version:
+git switch main
+git pull --ff-only origin main
 ```
 
-Run the `git pull` command above only **while on** `feature/backend-development`. If you're on another branch, switch deliberately after checking your work; do not assume your checkout contains the same files.
+If you are deliberately maintaining `feature/backend-development`, use that branch instead and confirm its status before pulling. **Do not reset, overwrite or discard local changes** when switching branches. If Git reports conflicts, resolve them before continuing.
 
 ## Local setup (Windows PowerShell)
 
@@ -107,23 +112,23 @@ flutter run -d chrome --dart-define=API_BASE_URL=https://YOUR-SHARED-API-DOMAIN
 | Forgot / verify code / reset password | Yes | **Mailtrap sandbox flow was verified locally**; each environment needs SMTP credentials |
 | Google Sign-In (web) | Backend/Flutter code present | Google Cloud OAuth Web client and authorized origin **not yet configured** |
 | Admin notification preferences | GET/PUT API and Flutter screen present | Preferences save to MySQL; **they do not themselves send alerts** |
-| Actual admin alerts and inbox | Available in later **notification patch** | Check patch is installed, migrated, committed/pushed, and tested by each teammate |
+| Actual admin alerts and inbox | **Optional later patch, not in verified 31-table setup** | Two additional tables (`admin_notifications`, `content_flags`) and supporting code/migration must be installed and verified separately |
 | External API configuration | Config metadata can be saved | **Not** a FatSecret or other provider integration |
 | Cloud deployment | No shared deployment confirmed | Hosting, TLS/HTTPS, backups and secure environment management remain |
 
-## New: Admin notification system — essential team handover
+## Optional later feature: Actual admin notifications — team handover
 
-The later **Actual Admin Notifications** patch adds a persistent admin inbox, unread bell, mark-read actions, registration alerts, suspicious-login alerts, content reports, server-error alerts, and an optional weekly digest job. Enabling a toggle **only opts the admin in to future events**. It does **not** create an alert immediately, and historical events are not backfilled.
+The separately prepared **Actual Admin Notifications** patch is designed to add a persistent admin inbox, unread bell, mark-read actions, registration alerts, suspicious-login alerts, content reports, server-error alerts, and an optional weekly digest job. **It is not part of the verified 31-table database.** The existing admin notification preferences screen only stores settings; it does not mean delivery is working. After this optional patch is installed, enabling a toggle **only opts the admin in to future events**. It does **not** create an alert immediately, and historical events are not backfilled.
 
-For every team member:
+Only if the team decides to install and verify this later patch:
 
-1. Confirm the branch contains `backend/app/routers/admin_notifications.py`, `frontend/lib/screens/admin/admin_notifications_screen.dart`, and `backend/database/nutriwise_actual_notifications.sql`. **If missing, ask the backend maintainer to install and push the patch.**
-2. If using **your own MySQL**, run the reviewed `nutriwise_missing_auth_features.sql` and `nutriwise_actual_notifications.sql` migrations in the correct order, but only if not already applied. A `git pull` never executes them. **If using one shared DB already migrated, do not apply them again.**
-3. Confirm these tables exist: `admin_notification_preferences`, `admin_notifications`, `content_flags`, `google_identities`, `reset_code_attempts`.
-4. Start FastAPI and Flutter, sign in as an admin, and look for the **notification bell on Admin Home**. Register a **new disposable test account** while registration alerts are enabled; wait up to 30 seconds for the bell to refresh.
-5. For recipe reporting, use the user-facing **Report this recipe** action. Food reports currently have an API route but no equivalent UI button in this patch.
+1. Confirm the chosen branch includes the patch files `backend/app/routers/admin_notifications.py`, `frontend/lib/screens/admin/admin_notifications_screen.dart`, and `backend/database/nutriwise_actual_notifications.sql`. **These are not confirmed in the current `main` snapshot; do not expect them without merging the patch.**
+2. Back up the database. Apply the reviewed missing-auth migration first if needed, and then the separately reviewed actual-notifications migration only if it is intentionally being installed. A `git pull` never executes migrations.
+3. Verify `admin_notification_preferences`, `google_identities`, and `reset_code_attempts` in the 31-table database; **after installing the optional patch**, also verify `admin_notifications` and `content_flags`.
+4. Only after code and database setup, start FastAPI and Flutter, sign in as an admin, and test the notification bell and alert creation with a disposable test account. Confirm actual runtime behaviour rather than relying on the existence of settings toggles.
+5. Recipe-report UI and the food-report API/UI support should be verified against the installed patch, not assumed to exist in the base 31-table build.
 
-**Notification limitations:** in-app alerts do not become browser/phone push notifications when Flutter is closed; weekly summary emails need SMTP **and** a separately scheduled weekly job. See the [Backend README](backend/README.md#8-actual-admin-notifications) for verification SQL, routes, and job setup.
+**Notification limitations (if the optional patch is installed):** in-app alerts do not become browser/phone push notifications when Flutter is closed; weekly summary emails need SMTP **and** a separately scheduled weekly job. The [Backend README](backend/README.md) covers the current backend, and the patch-specific documentation should be followed when that feature is installed.
 
 ## Password recovery email: what is already verified
 
@@ -133,13 +138,13 @@ The backend implements `POST /auth/forgot-password`, `POST /auth/verify-reset-co
 
 ## Google Sign-In: not configured yet
 
-Google login uses `POST /auth/google` and `POST /auth/google/link`, but it requires a Google Cloud OAuth **Web application client ID**, an authorized origin, `GOOGLE_CLIENT_ID` in the backend environment, matching metadata in `frontend/web/index.html`, and the appropriate Flutter run parameters. Existing password accounts are **not auto-linked by email**; account linking requires an authenticated API request, and a dedicated Flutter linking screen is not yet included. Full setup is in the [backend README](backend/README.md#7-google-sign-in-web).
+Google login uses `POST /auth/google` and `POST /auth/google/link`, but it requires a Google Cloud OAuth **Web application client ID**, an authorized origin, `GOOGLE_CLIENT_ID` in the backend environment, matching metadata in `frontend/web/index.html`, and the appropriate Flutter run parameters. Existing password accounts are **not auto-linked by email**; account linking requires an authenticated API request, and a dedicated Flutter linking screen is not yet included. See the [Backend README](backend/README.md) for the current configuration and API details.
 
 ## Team testing / bug reporting
 
 Please test actual FastAPI requests and MySQL persistence, not only Flutter screen appearance. In your bug report, include the **feature, screen, steps, expected outcome, actual outcome, user role, HTTP status, and relevant redacted error log**. State whether your machine is using a local or shared database and which branch/commit is running. Never post passwords, tokens, database exports, secret keys, or private emails in tickets.
 
-For a developer/tester checklist, see the [backend README](backend/README.md#10-testing-and-qa-handover).
+For a developer/tester checklist, see the [Backend README](backend/README.md).
 
 ## Security, collaboration and limits
 
@@ -152,5 +157,5 @@ For a developer/tester checklist, see the [backend README](backend/README.md#10-
 ## Additional documentation
 
 - [Backend installation, migrations, endpoints, notification delivery and testing](backend/README.md)
-- [Existing database-specific notes](backend/database/README.md) — check filenames against the files actually present; older notes may describe an earlier schema.
+- [Database guide: 31-table schema, migration order and verification queries](backend/database/README.md).
 - [Flutter notes](frontend/README.md)

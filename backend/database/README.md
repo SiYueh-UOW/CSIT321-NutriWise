@@ -1,8 +1,10 @@
 # NutriWise — Database Setup Guide
 
-This guide explains how to set up the NutriWise MySQL database locally using MySQL Workbench.
+This guide explains how to set up, verify, and safely update the NutriWise MySQL database using MySQL Workbench. The database stores user accounts, nutritional goals, dietary preferences, food and water logs, recipes, meal recommendations, security information, and admin settings.
 
-The database is used by the NutriWise application to store user accounts, nutritional goals, dietary preferences, food and water logs, recipes, and meal recommendations.
+**Documentation updated:** 3 December 2026. The verified local development database contains **31 tables**. An older teammate database may contain **28 tables** until the latest authentication migration is applied.
+
+> **Important:** `git pull` downloads SQL files but **does not execute them or update the local MySQL schema**. Always back up databases containing valuable records before a migration. Do not rerun the base schema against a populated database.
 
 ## 1. Prerequisites
 
@@ -18,25 +20,36 @@ Make sure your local MySQL server is running and that you can connect to it thro
 
 ## 2. Database Files
 
-The `backend/database/` folder contains two SQL files:
+The repository's `backend/database/` folder contains the following SQL files. The two base files are named **without** a `.sql` filename extension; use **All Files** when opening them in MySQL Workbench if needed.
 
-| File | Description |
-|---|---|
-| `nutriwise_schema.sql` | Creates the `nutriwise` database and its 19 tables, including primary keys, foreign keys, and constraints. |
-| `nutriwise_seed_data.sql` | Inserts sample foods, recipes, ingredients, allergens, dietary preferences, and the recipe allergen and dietary preference mappings for development and testing. |
+| File | Description | New tables |
+|---|---|---:|
+| `nutriwise_schema_updated` | Creates the original 19-table base schema; **contains destructive `DROP TABLE` statements**. Fresh database only. | 19 |
+| `nutriwise_seed_data_updated` | Inserts illustrative food, recipe, allergen, and dietary preference records for development/testing. | 0 |
+| `nutriwise_additions.sql` | Adds food allergen, password-reset, supported-nutrient and API-configuration data, plus alterations/indexes. | 4 |
+| `nutriwise_roles.sql` | Adds role management; renames `user_profiles` to `user_details`. | 1 |
+| `nutriwise_nutrient_phase2a.sql` | Adds nutrient definitions and historical food/food-log nutrient values. | 3 |
+| `nutriwise_custom_nutrient_goals_phase2b5.sql` | Adds user-custom nutrient goals. | 1 |
+| `nutriwise_token_version_phase2c8.sql` | Adds `users.token_version` for authentication token revocation. | 0 |
+| `nutriwise_missing_auth_features.sql` | Adds `admin_notification_preferences`, `google_identities`, and `reset_code_attempts`. | 3 |
+| **Current implementation** | **19 base tables plus 12 net additional tables.** | **31** |
 
-**Important:** Always execute the schema file before the seed-data file when setting up a fresh database. The seed file depends on the `recipe_dietary_preferences` table, so it will fail against an older schema that does not contain it.
+`recipe_dietary_preferences` is already part of the base schema. A later script also includes it with `IF NOT EXISTS`; count this table once, not twice.
+
+**Not yet part of the verified 31-table database:** `admin_notifications` and `content_flags`. These are part of the separate `nutriwise_actual_notifications.sql` integration that has not been applied to the verified database. The current ERD should show **31 tables, not 33**.
+
+**Execution order on a new, disposable database:** base schema → sample data (optional) → additions → roles → nutrient Phase 2A → custom goals Phase 2B.5 → token version Phase 2C.8 → missing auth features. Existing databases need only unapplied migrations; see Section 6.
 
 ## 3. Setting Up the Database for the First Time
 
-Follow these instructions if you have not previously imported the NutriWise database.
+Follow these instructions **only** when you are starting with a new/disposable NutriWise database and do not have data that must be preserved.
 
 ### Step 1: Download the SQL Files
 
 1. Open the NutriWise GitHub repository.
-2. Navigate to the `database/` folder.
-3. Download `nutriwise_schema.sql` and `nutriwise_seed_data.sql`.
-4. Save both files to your computer.
+2. Navigate to the `backend/database/` folder.
+3. Download `nutriwise_schema_updated` and `nutriwise_seed_data_updated`.
+4. Keep the other migration SQL scripts available in the same project folder.
 
 Alternatively, clone or pull the repository using Git.
 
@@ -49,24 +62,24 @@ Alternatively, clone or pull the repository using Git.
 ### Step 3: Import the Database Schema
 
 1. Select **File → Open SQL Script**.
-2. Open `nutriwise_schema.sql`.
+2. Open `nutriwise_schema_updated` (choose **All Files** if required).
 3. Click the lightning bolt icon to execute the entire script.
 4. Wait for execution to complete.
 5. Check the **Action Output** panel for errors.
 6. In the **SCHEMAS** panel, right-click and choose **Refresh All**.
 
-You should now see the `nutriwise` database containing 19 tables.
+At this stage, the **base schema** contains 19 tables. Continue with the migrations in Step 5 to reach the verified **31-table** implementation.
 
 The schema script creates and selects the database automatically. There is no need to manually create it beforehand.
 
 You may see yellow warnings such as `1287 'utf8mb3' is deprecated`. These come from standard boilerplate lines in the script and can be ignored. Only red error icons need attention.
 
-**Warning:** The schema file contains `DROP TABLE IF EXISTS` statements. Running it against an existing NutriWise database may delete tables and their records. Only execute it on a fresh or disposable development database.
+**Warning:** The schema file contains `DROP TABLE IF EXISTS` statements. It can delete existing data. **Do not use it to repair a teammate's 28-table database.**
 
 ### Step 4: Import the Sample Data
 
 1. Select **File → Open SQL Script** again.
-2. Open `nutriwise_seed_data.sql`.
+2. Open `nutriwise_seed_data_updated` (choose **All Files** if required).
 3. Execute the entire script using the lightning bolt icon.
 4. Check the Action Output panel for errors.
 
@@ -90,6 +103,21 @@ Only disable Safe Update Mode temporarily for this controlled development import
 
 If the seed script stops with an error partway through, run `ROLLBACK;` in the same connection before running it again, because the script runs inside a transaction.
 
+### Step 5: Apply the later migrations
+
+After the base schema and (optional) sample data, open and run these scripts **one at a time, in order**, using **File → Open SQL Script**:
+
+1. `nutriwise_additions.sql`
+2. `nutriwise_roles.sql`
+3. `nutriwise_nutrient_phase2a.sql`
+4. `nutriwise_custom_nutrient_goals_phase2b5.sql`
+5. `nutriwise_token_version_phase2c8.sql`
+6. `nutriwise_missing_auth_features.sql`
+
+Check the Workbench **Action Output** after each script. Many migrations contain non-repeatable `ALTER TABLE` or index operations: do not repeatedly execute the whole sequence against a populated database. If any script fails, investigate the specific error before moving to the next.
+
+When finished, run Section 4's table-count query. The target for this **specific 31-table schema** is **31**, not 19.
+
 ## 4. Verify the Database Setup
 
 Open a new SQL tab and execute:
@@ -103,9 +131,9 @@ WHERE table_schema = 'nutriwise'
 AND table_type = 'BASE TABLE';
 ```
 
-Expected result: **19 tables**.
+Expected result after all migrations: **31 tables**. A base-schema-only import contains **19 tables**, while a database missing the latest authentication migration may contain **28**.
 
-Next, verify the sample records:
+Next, verify the sample records **if you imported the original development seed data and have not modified the sample records**:
 
 ```sql
 SELECT 'Foods' AS table_name, COUNT(*) AS total
@@ -124,7 +152,7 @@ UNION ALL
 SELECT 'Recipe Dietary Preferences', COUNT(*) FROM recipe_dietary_preferences;
 ```
 
-Expected results for a fresh installation:
+Illustrative expected results for the original seed data (subsequent changes can alter these counts):
 
 | Table | Expected Records |
 |---|---:|
@@ -136,11 +164,51 @@ Expected results for a fresh installation:
 | Recipe Allergens | 4 |
 | Recipe Dietary Preferences | 10 |
 
-If these counts match, the sample-data import has completed as expected.
+If these counts match in a fresh, otherwise unchanged seed-data installation, the sample-data import has completed as expected. Data counts can legitimately differ in actively used local databases.
+
+### Verify the complete 31-table schema
+
+To see the exact table names in alphabetical order:
+
+```sql
+SELECT table_name
+FROM information_schema.tables
+WHERE table_schema = 'nutriwise'
+  AND table_type = 'BASE TABLE'
+ORDER BY table_name;
+```
+
+The current 31 table names are:
+
+```text
+admin_notification_preferences  allergens                    api_configs
+ audit_logs                    dietary_preferences           favourite_meals
+ favourite_recipes             food_allergens                food_log_nutrient_values
+ food_logs                     food_nutrient_values          foods
+ google_identities             notification_settings        nutrient_definitions
+ nutrition_goals               password_reset_tokens        recipe_allergens
+ recipe_dietary_preferences    recipe_ingredients           recipes
+ recommendations               reset_code_attempts          roles
+ supported_nutrients           user_allergies               user_custom_nutrient_goals
+ user_details                  user_dietary_preferences      users
+ water_logs
+```
+
+The above listing documents the verified local development schema, not a promise that other developers' databases are automatically synchronized.
+
+To check the three newer security/configuration tables:
+
+```sql
+SHOW TABLES LIKE 'admin_notification_preferences';
+SHOW TABLES LIKE 'google_identities';
+SHOW TABLES LIKE 'reset_code_attempts';
+```
+
+The optional notification-delivery tables (`admin_notifications` and `content_flags`) were **not found** in the verified local 31-table schema.
 
 ## 5. Verify the Recipe Nutritional Values
 
-Execute:
+If your database still uses the original illustrative foods/recipes and has the corresponding columns, execute:
 
 ```sql
 SELECT
@@ -154,7 +222,7 @@ FROM nutriwise.recipes
 ORDER BY name;
 ```
 
-Expected demonstration values:
+Expected demonstration values from the original seed dataset (these may differ after users or developers modify the recipes):
 
 | Recipe | Calories (kcal) | Protein (g) | Omega-3 (g) | Omega-6 (g) | Allergen Review |
 |---|---:|---:|---:|---:|---|
@@ -210,37 +278,49 @@ Expected results:
 
 ## 6. Updating an Existing NutriWise Database
 
-The schema has changed since the first version: it now has a `recipes.allergen_review_status` column and a `recipe_dietary_preferences` table.
+**Do not drop the database or rerun `nutriwise_schema_updated` when preserving existing records.** Back up first. Apply only the unapplied migrations in Section 2, and make sure the current schema matches the prerequisites of each migration.
 
-### Recommended: drop and re-import
+### Typical case: teammate currently has 28 tables
 
-If your local database contains no data you want to keep (which is the case for most development databases), the simplest approach is to delete it and set it up again:
+The checked-in SQL files in an older `main` snapshot accounted for **28** distinct tables. The three additional tables in `nutriwise_missing_auth_features.sql` are why one local database had **31** while a teammate still had **28**.
 
-1. In MySQL Workbench, open a new SQL tab and execute:
-
-```sql
-DROP DATABASE IF EXISTS nutriwise;
-```
-
-2. Follow Section 3 from Step 3 (import the schema, then the seed data).
-3. Run the checks in Sections 4 and 5.
-
-### Alternative: keep your existing data
-
-If you need to keep existing records, do **not** execute the schema file again, as it contains statements that delete existing tables. Instead, apply the changes below.
-
-First, check whether the allergen review column exists:
+1. Pull the approved merged branch that includes `backend/database/nutriwise_missing_auth_features.sql`.
+2. In MySQL Workbench, select the correct MySQL connection and execute:
 
 ```sql
 USE nutriwise;
-
-SHOW COLUMNS FROM recipes
-LIKE 'allergen_review_status';
+SELECT COUNT(*) AS total_tables
+FROM information_schema.tables
+WHERE table_schema = 'nutriwise' AND table_type = 'BASE TABLE';
 ```
 
-If the query returns a row, the column already exists. Skip the next statement.
+3. Back up your local `nutriwise` database using Workbench **Server → Data Export**, including schema and data if you need to preserve both.
+4. Confirm prerequisite tables already exist:
 
-If no row is returned, execute:
+```sql
+SHOW TABLES LIKE 'users';
+SHOW TABLES LIKE 'password_reset_tokens';
+SHOW TABLES LIKE 'api_configs';
+SHOW TABLES LIKE 'roles';
+```
+
+5. If these prerequisites are present and the teammate database matches the expected 28-table schema, open **only** `nutriwise_missing_auth_features.sql` and execute it once.
+6. Re-run the count and confirm that `admin_notification_preferences`, `google_identities`, and `reset_code_attempts` now exist. A matching 28-table database becomes a **31-table** database.
+
+Do not assume every 28-table database has the same structure: compare actual table names and prior migrations if the results differ. `git pull` alone never creates MySQL tables.
+
+### Earlier schema upgrades: keep existing data
+
+Older development databases may also be missing `recipes.allergen_review_status` or the `recipe_dietary_preferences` table. The following **legacy instructions from the original README** are retained for reference. Prefer your team's approved SQL migrations whenever these changes are already covered, and **do not execute duplicate `ALTER TABLE` operations**.
+
+First check whether the allergen review column exists:
+
+```sql
+USE nutriwise;
+SHOW COLUMNS FROM recipes LIKE 'allergen_review_status';
+```
+
+If it exists, do not add it again. If it does not exist, and you have confirmed the table has the expected earlier structure and backed it up, the historical change was:
 
 ```sql
 ALTER TABLE recipes
@@ -250,7 +330,7 @@ NOT NULL DEFAULT 'UNVERIFIED'
 AFTER source;
 ```
 
-Then create the recipe dietary preference table (safe to run more than once):
+The original README also documented this missing association table, but it is already created by the current base schema:
 
 ```sql
 CREATE TABLE IF NOT EXISTS `recipe_dietary_preferences` (
@@ -263,43 +343,50 @@ CREATE TABLE IF NOT EXISTS `recipe_dietary_preferences` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 ```
 
-Afterwards, execute the latest `nutriwise_seed_data.sql` file to populate missing demonstration records, fill in the omega values of the sample foods, and update the recipe nutritional values.
+The illustrative seed script may be used to populate development examples when appropriate. Confirm whether records already exist and preserve any local modifications. A seed script is **not** a substitute for a controlled migration.
 
-The seed script is intended to avoid duplicating the same demonstration records during normal sequential imports. However, it is not a substitute for database-level uniqueness constraints or a formal migration system.
+### Fresh reset is destructive—use only for disposable databases
+
+If you explicitly want a **new** local development database and have backed up or discarded all existing data, the full fresh-install process in Section 3 is available. **Do not use a database reset to solve the 28-versus-31 problem.**
 
 ## 7. Database Structure
 
-NutriWise contains 19 tables:
+The verified NutriWise database contains **31 tables**:
 
 | Category | Tables |
 |---|---|
-| User Management | `users`, `user_profiles` |
-| Nutritional Goals | `nutrition_goals` |
-| Dietary Preferences | `dietary_preferences`, `user_dietary_preferences` |
-| Allergies | `allergens`, `user_allergies` |
-| Food Tracking | `foods`, `food_logs`, `water_logs` |
-| Recipes | `recipes`, `recipe_ingredients`, `recipe_allergens`, `recipe_dietary_preferences` |
-| Favourites | `favourite_recipes`, `favourite_meals` |
+| Accounts and security | `users`, `roles`, `password_reset_tokens`, `google_identities`, `reset_code_attempts` |
+| User details and goals | `user_details`, `nutrition_goals`, `user_custom_nutrient_goals` |
+| Preferences and allergies | `dietary_preferences`, `user_dietary_preferences`, `allergens`, `user_allergies`, `food_allergens` |
+| Foods and nutrients | `foods`, `nutrient_definitions`, `supported_nutrients`, `food_nutrient_values` |
+| Intake tracking | `food_logs`, `food_log_nutrient_values`, `water_logs` |
+| Recipes and favourites | `recipes`, `recipe_ingredients`, `recipe_allergens`, `recipe_dietary_preferences`, `favourite_recipes`, `favourite_meals` |
 | Recommendations | `recommendations` |
-| Notifications | `notification_settings` |
-| Administration | `audit_logs` |
+| Administration and settings | `api_configs`, `admin_notification_preferences`, `notification_settings`, `audit_logs` |
 
 ### Important Relationships
 
-- `users` stores account information.
-- `user_profiles` stores additional user details.
-- `nutrition_goals` stores nutritional targets.
-- `food_logs` records food consumption.
-- `water_logs` records water consumption.
-- `recipes` stores recipe information.
-- `recipe_ingredients` connects recipes to foods.
+- `users` stores account information and connects to authentication and user-specific records.
+- `roles` stores role definitions and is associated with accounts.
+- `user_details` stores additional user profile information. It replaced the older `user_profiles` name in the roles migration.
+- `nutrition_goals` and `user_custom_nutrient_goals` store nutritional targets.
+- `food_logs` and `water_logs` record food and water consumption.
+- `food_log_nutrient_values` keeps nutrient values associated with logged food entries.
+- `food_nutrient_values` and `nutrient_definitions` support custom food nutrients.
+- `recipes` stores recipe information; `recipe_ingredients` links recipes to foods.
 - `recipe_allergens` records known recipe-allergen associations.
 - `recipe_dietary_preferences` records which dietary preferences a recipe is known to suit.
-- `recommendations` stores meal recommendations generated for users.
+- `recommendations` stores user meal recommendations.
+- `password_reset_tokens` and `reset_code_attempts` support password recovery.
+- `google_identities` stores account links for Google authentication; it does **not** imply OAuth setup is complete.
+- `admin_notification_preferences` stores admin toggle selections; it does **not** itself deliver alerts or weekly email summaries.
+- `api_configs` stores provider configuration metadata, not API secrets or confirmation of a working external connection.
+
+An updated **31-table ERD** belongs in the project's Preliminary Technical Documentation. The tables `admin_notifications` and `content_flags` are not part of this verified schema.
 
 ## 8. Notes for Backend Developers
 
-The backend is expected to use FastAPI to communicate with MySQL.
+The NutriWise backend uses FastAPI and SQLAlchemy to communicate with MySQL.
 
 Backend developers should:
 
@@ -354,6 +441,16 @@ Recipe totals are calculated using ingredient quantities and the corresponding f
 
 Unknown omega-3 and omega-6 values are stored as `NULL`, never as zero. The application should display them as unavailable or incomplete.
 
+### Authentication, email, and integration status
+
+- Passwords are handled through the backend; **never** store plaintext passwords in the database or README.
+- JWT-based session handling and related token-version database changes have been implemented.
+- Password recovery was tested locally using Mailtrap **Email Sandbox**. This does not mean emails to real public recipients are enabled.
+- Google Sign-In's server-side endpoint/table and UI integration were prepared, but Google OAuth configuration is still pending.
+- External food/recipe API configuration can be stored in `api_configs`; a configured entry is **not** proof of successful live provider integration.
+- Admin notification **preferences** are stored. The current 31-table schema does not include persistent actual notification messages or flagged-content records.
+- Do not commit `backend/.env`, real API keys, SMTP credentials, database dumps, or real personal data to GitHub.
+
 ## 9. Troubleshooting
 
 **Problem: The `nutriwise` database does not appear.**
@@ -366,7 +463,7 @@ These are harmless warnings from standard boilerplate lines in the script. Only 
 
 **Problem: Error 1054 — Unknown column `allergen_review_status`.**
 
-Your database may still use the original schema. Follow Section 6 to update it.
+Your database may still use the original schema. Check the current migrations and the legacy schema notes in Section 6 before applying changes.
 
 **Problem: Error 1060 — Duplicate column name.**
 
@@ -374,7 +471,7 @@ The column already exists. Do not execute the `ALTER TABLE` statement again.
 
 **Problem: Error 1146 — Table `nutriwise.recipe_dietary_preferences` doesn't exist.**
 
-Your database was created from an older schema. Follow Section 6 to update it, or drop the database and re-import both files.
+Your database was created from an older schema. Follow the non-destructive checks in Section 6; only reset a disposable database with all data safely backed up.
 
 **Problem: Error 1175 — Safe Update Mode.**
 
@@ -388,6 +485,30 @@ Avoid manually rerunning ordinary `INSERT` statements. Use the shared seed scrip
 
 Verify that MySQL Server is running and that the host, port, username, password, and database name are correct.
 
+**Problem: My teammate has 28 tables while I have 31.**
+
+Pulling GitHub only updates files. Confirm the correct Git branch, compare the table names, back up the database, and apply the required `nutriwise_missing_auth_features.sql` migration as explained in Section 6. **Do not recreate the database.**
+
+**Problem: `nutriwise_schema_updated` does not appear in the file picker.**
+
+Choose **All Files** in MySQL Workbench. This base schema intentionally lacks a `.sql` filename extension.
+
+**Problem: Table `user_profiles` does not exist.**
+
+The newer roles migration renames it to `user_details`. Update old queries and diagrams rather than recreating the old table.
+
+**Problem: A migration reports an existing column, table, or index.**
+
+The migration may have been partially or fully applied. Inspect the database first; do not rerun the entire migration sequence blindly. Back up before making corrective changes.
+
+**Problem: `admin_notifications` or `content_flags` are missing.**
+
+That is expected in the verified **31-table** schema. They belong to a separate optional notification-delivery migration and are not created by the authentication migration.
+
+**Problem: MySQL has 31 tables but Google login or real notifications do not work.**
+
+A table's existence does not prove the corresponding service has been configured and verified. Check OAuth settings, SMTP provider configuration, application routes and feature-specific testing separately.
+
 ## 10. Important Development Guidelines
 
 - Use a local or disposable development database for testing.
@@ -395,10 +516,12 @@ Verify that MySQL Server is running and that the host, port, username, password,
 - Do not rerun the full schema against a database containing records you want to preserve.
 - Coordinate database changes before modifying shared SQL files.
 - Use migrations for future schema changes where existing data must be retained.
+- Before announcing a schema count, verify it using `information_schema.tables` on the appropriate MySQL connection.
+- Confirm the GitHub branch and migration files before asking teammates to synchronize databases.
 - Do not treat demonstration nutritional values, allergen mappings or dietary preference mappings as clinically verified.
 
 ---
 
 **NutriWise FYP — Database Setup Documentation**
 
-This README is intended to help all team members reproduce the same database structure and development sample data on their local machines.
+This README is intended to help all team members reproduce the same **31-table** database structure and optional development sample data on their local machines, while retaining the original verification and nutrition-data guidance.
