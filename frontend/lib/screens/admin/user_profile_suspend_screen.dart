@@ -6,6 +6,7 @@ import '../../models/app_models.dart';
 import '../../services/admin_account_management_service.dart';
 import '../../services/admin_profiles_service.dart';
 import '../../theme.dart';
+import '../../widgets/app_message.dart';
 
 /// US#6 — Suspend a user's account from their personal profile screen.
 /// This does not delete or separately inactivate the user_details record.
@@ -131,6 +132,7 @@ class _UserProfileSuspendScreenState extends State<UserProfileSuspendScreen> {
       // stored on users.suspension_reason; user_details is not removed.
       await _accountsService.suspendUser(token, _userId!, reason: reason);
       if (!mounted) return;
+      showSuccessMessage(context, 'Account suspended.');
       // Profile Detail receives true, fetches the updated status, and the
       // Profiles list refreshes when Profile Detail is closed.
       Navigator.pop(context, true);

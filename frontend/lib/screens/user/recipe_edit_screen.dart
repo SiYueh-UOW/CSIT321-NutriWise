@@ -5,6 +5,7 @@ import '../../auth/auth_state.dart';
 import '../../services/recipe_library_service.dart';
 import '../../theme.dart';
 import '../../widgets/app_widgets.dart';
+import '../../widgets/app_message.dart';
 
 /// US#61/62/63: MySQL-backed recipe create/edit using the real Foods library.
 /// Existing demo RecipeCreateScreen is not changed.
@@ -115,9 +116,7 @@ class _RecipeEditScreenState extends State<RecipeEditScreen> {
               final valid = qty != null && qty.isFinite && qty > 0 &&
                   qty <= 100000 && RegExp(r'^\d+(\.\d{1,2})?$').hasMatch(entered);
               if (!valid) {
-                ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(
-                  content: Text('Enter a positive quantity with up to 2 decimals.'),
-                ));
+                showErrorMessage(ctx, 'Enter a positive quantity with up to 2 decimals.');
                 return;
               }
               Navigator.pop(ctx, qty);
@@ -174,14 +173,12 @@ class _RecipeEditScreenState extends State<RecipeEditScreen> {
       error = 'Add at least one ingredient.';
     }
     if (error != null) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error)));
+      showErrorMessage(context, error);
       return;
     }
     final token = _token;
     if (token == null || token.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please log in again.')),
-      );
+      showErrorMessage(context, 'Please log in again.');
       return;
     }
     setState(() => _saving = true);
@@ -199,12 +196,13 @@ class _RecipeEditScreenState extends State<RecipeEditScreen> {
         recipeId: widget.initialRecipe?.recipeId,
       );
       if (!mounted) return;
+      showSuccessMessage(context, widget.initialRecipe == null
+          ? 'Recipe created successfully.'
+          : 'Recipe updated successfully.');
       Navigator.pop(context, true);
     } catch (err) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Save failed: $err')),
-      );
+      showErrorMessage(context, 'Save failed: $err');
     } finally {
       if (mounted) setState(() => _saving = false);
     }

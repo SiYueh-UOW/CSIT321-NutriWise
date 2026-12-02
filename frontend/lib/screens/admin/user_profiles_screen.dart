@@ -7,6 +7,7 @@ import '../../auth/auth_state.dart';
 import '../../services/admin_profiles_service.dart';
 import '../../theme.dart';
 import '../../widgets/admin_bottom_nav.dart';
+import '../../widgets/app_message.dart';
 
 /// Admin User Profiles — live profile list from MySQL.
 /// Read-only at this stage; profile creation/editing comes next.
@@ -103,9 +104,7 @@ class _UserProfilesScreenState extends State<UserProfilesScreen> {
     } catch (error) {
       if (!mounted || requestId != _requestId) return;
       setState(() => _loadingMore = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not load more profiles: $error')),
-      );
+      showErrorMessage(context, 'Could not load more profiles: $error');
     }
   }
 

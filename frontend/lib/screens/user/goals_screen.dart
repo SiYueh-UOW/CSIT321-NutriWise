@@ -8,6 +8,7 @@ import '../../services/custom_nutrient_goals_service.dart';
 import '../../state/app_state.dart';
 import '../../theme.dart';
 import '../../widgets/app_widgets.dart';
+import '../../widgets/app_message.dart';
 
 /// US#27 calorie goal, #28 protein goal, #29 water goal,
 /// #30 dietary preferences, #31 food allergies.
@@ -129,20 +130,14 @@ class _GoalsScreenState extends State<GoalsScreen> {
     if (cal == null || cal < 1 || cal > 20000 ||
         pro == null || pro < 1 || pro > 1000 ||
         water == null || water < 1 || water > 20000) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Enter valid goals: 1-20000 kcal, '
-              '1-1000 g protein, and 1-20000 ml water.'),
-        ),
-      );
+      showErrorMessage(context, 'Enter valid goals: 1-20000 kcal, '
+          '1-1000 g protein, and 1-20000 ml water.');
       return;
     }
 
     final token = context.read<AuthState>().accessToken;
     if (token == null || token.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please log in again.')),
-      );
+      showErrorMessage(context, 'Please log in again.');
       return;
     }
 
@@ -169,13 +164,12 @@ class _GoalsScreenState extends State<GoalsScreen> {
       ));
 
       debugPrint('>>> GOALS SAVED TO MYSQL <<<');
+      showSuccessMessage(context, 'Goals saved successfully.');
       Navigator.pop(context, true);
     } catch (e) {
       debugPrint('Goals save error: $e');
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not save goals: $e')),
-      );
+      showErrorMessage(context, 'Could not save goals: $e');
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -196,10 +190,8 @@ class _GoalsScreenState extends State<GoalsScreen> {
           value == null ||
           value <= 0 ||
           value > 1000000) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text('Enter a positive ${goal.name} goal (up to four '
-              'decimal places), or leave it blank to clear the goal.'),
-        ));
+        showErrorMessage(context, 'Enter a positive ${goal.name} goal (up to four '
+            'decimal places), or leave it blank to clear the goal.');
         return;
       }
       targets[goal.nutrientId] = value;
@@ -207,9 +199,7 @@ class _GoalsScreenState extends State<GoalsScreen> {
 
     final token = context.read<AuthState>().accessToken;
     if (token == null || token.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please log in again.')),
-      );
+      showErrorMessage(context, 'Please log in again.');
       return;
     }
 
@@ -224,15 +214,11 @@ class _GoalsScreenState extends State<GoalsScreen> {
         _customDefinitions = saved;
         _customError = null;
       });
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text('Additional nutrient goals saved to MySQL.'),
-      ));
+      showSuccessMessage(context, 'Additional nutrient goals saved.');
     } catch (e) {
       debugPrint('Custom goals save error: $e');
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not save additional goals: $e')),
-      );
+      showErrorMessage(context, 'Could not save additional goals: $e');
     } finally {
       if (mounted) setState(() => _customSaving = false);
     }

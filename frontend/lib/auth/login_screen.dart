@@ -2,6 +2,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../theme.dart';
+import '../widgets/app_message.dart';
 import 'auth_state.dart';
 import 'google_sign_in_action.dart';
 import '../services/food_service.dart';
@@ -31,11 +32,7 @@ class _LoginScreenState extends State<LoginScreen> {
     final password = _passwordController.text;
 
     if (email.isEmpty || password.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Please enter your email and password'),
-        ),
-      );
+      showErrorMessage(context, 'Please enter your email and password');
       return;
     }
 
@@ -63,9 +60,7 @@ class _LoginScreenState extends State<LoginScreen> {
     } catch (e) {
       if (!mounted) return;
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.toString())),
-      );
+      showErrorMessage(context, e.toString().replaceFirst('Exception: ', ''));
     } finally {
       if (mounted) {
         setState(() => _isLoading = false);
@@ -149,7 +144,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
               _buildLabel('Password'),
               const SizedBox(height: 6),
-              _buildInput(_passwordController, '••••••••', true),
+              _buildInput(_passwordController, 'Enter your password', true),
 
               const SizedBox(height: 8),
 
@@ -231,8 +226,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
               SizedBox(
                 height: 48,
-                // Google's browser button is provider-rendered. Keep the
-                // original 48px space and all surrounding NutriWise styling.
+                // Google sign-in uses the backend token flow.
                 child: GoogleSignInAction(onIdToken: _handleGoogleToken),
               ),
 
@@ -289,6 +283,10 @@ class _LoginScreenState extends State<LoginScreen> {
       obscureText: obscure,
       decoration: InputDecoration(
         hintText: hint,
+        hintStyle: const TextStyle(
+          color: AppColors.textMuted,
+          fontWeight: FontWeight.normal,
+        ),
         filled: true,
         fillColor: Colors.white,
         contentPadding: const EdgeInsets.symmetric(

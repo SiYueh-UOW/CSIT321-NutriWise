@@ -8,6 +8,7 @@ import '../../auth/auth_state.dart';
 import '../../theme.dart';
 import '../../widgets/user_bottom_nav.dart';
 import '../../widgets/app_widgets.dart';
+import '../../widgets/app_message.dart';
 
 /// US#21 logout, #23 view saved profile + BMI + goals,
 /// #24 update height/weight. Account deletion is deliberately not enabled yet.
@@ -120,17 +121,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
     if (height == null || weight == null || !height.isFinite ||
         !weight.isFinite || height <= 0 || height > 300 ||
         weight <= 0 || weight > 500) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Enter a positive height (up to 300 cm) and weight (up to 500 kg).')),
-      );
+      showErrorMessage(context, 'Enter a positive height (up to 300 cm) and weight (up to 500 kg).');
       return;
     }
 
     final token = context.read<AuthState>().accessToken;
     if (token == null || token.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please log in again.')),
-      );
+      showErrorMessage(context, 'Please log in again.');
       return;
     }
 
@@ -143,15 +140,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
       );
       if (!mounted) return;
       setState(() => _profile = saved);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Profile saved to MySQL.')),
-      );
+      showSuccessMessage(context, 'Profile saved successfully.');
     } catch (e) {
       if (!mounted) return;
       debugPrint('Profile update error: $e');
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Could not save profile. Check FastAPI and retry.')),
-      );
+      showErrorMessage(context, 'Could not save profile. Check the backend and retry.');
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -304,7 +297,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           icon: const Icon(Icons.edit_outlined, color: AppColors.green),
                           onPressed: _saving ? null : () async {
                             final saved = await Navigator.pushNamed(context, '/profile-edit');
-                            if (mounted && saved == true) await _loadSavedData();
+                            if (mounted && saved == true) {
+                              await _loadSavedData();
+                              if (mounted) showSuccessMessage(context, 'Profile updated successfully.');
+                            }
                           },
                         ),
                       ],

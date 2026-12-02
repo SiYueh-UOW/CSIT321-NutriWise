@@ -7,6 +7,7 @@ import '../../services/food_log_service.dart';
 import '../../theme.dart';
 import '../../widgets/user_bottom_nav.dart';
 import '../../widgets/app_widgets.dart';
+import '../../widgets/app_message.dart';
 import 'log_food_screen.dart';
 
 /// Today's saved food diary, retrieved from the FastAPI/MySQL backend.
@@ -97,9 +98,7 @@ class _DiaryScreenState extends State<DiaryScreen> {
 
     final token = context.read<AuthState>().accessToken;
     if (token == null || token.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please log in again.')),
-      );
+      showErrorMessage(context, 'Please log in again.');
       return;
     }
 
@@ -111,15 +110,11 @@ class _DiaryScreenState extends State<DiaryScreen> {
       );
       if (!mounted) return;
       setState(() => _logs.removeWhere((item) => item.id == log.id));
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Food log deleted from MySQL.')),
-      );
+      showSuccessMessage(context, 'Food log deleted.');
     } catch (e) {
       debugPrint('>>> FOOD LOG DELETE ERROR: $e <<<');
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Could not delete the entry. Try again.')),
-      );
+      showErrorMessage(context, 'Could not delete the entry. Try again.');
     } finally {
       if (mounted) setState(() => _deleting = false);
     }

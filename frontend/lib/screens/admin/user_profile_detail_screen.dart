@@ -6,6 +6,7 @@ import '../../models/app_models.dart';
 import '../../services/admin_profiles_service.dart';
 import '../../services/admin_account_management_service.dart';
 import '../../theme.dart';
+import '../../widgets/app_message.dart';
 
 /// Real MySQL profile details with administrator-only editing.
 class UserProfileDetailScreen extends StatefulWidget {
@@ -88,9 +89,7 @@ class _UserProfileDetailScreenState extends State<UserProfileDetailScreen> {
     if (suspended == true) {
       await _load();
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text('User account suspended. The profile details are preserved.'),
-      ));
+      showSuccessMessage(context, 'User account suspended. The profile details are preserved.');
     }
   }
 
@@ -119,9 +118,7 @@ class _UserProfileDetailScreenState extends State<UserProfileDetailScreen> {
     if (!mounted || confirmed != true) return;
     final token = context.read<AuthState>().accessToken;
     if (token == null || token.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text('Please log in with an administrator account.'),
-      ));
+      showErrorMessage(context, 'Please log in with an administrator account.');
       return;
     }
     setState(() => _changingStatus = true);
@@ -130,15 +127,11 @@ class _UserProfileDetailScreenState extends State<UserProfileDetailScreen> {
       if (!mounted) return;
       await _load();
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text('User account reactivated.'),
-      ));
+      showSuccessMessage(context, 'User account reactivated.');
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text('Unable to reactivate account: '
-            '${error.toString().replaceFirst('Exception: ', '')}'),
-      ));
+      showErrorMessage(context, 'Unable to reactivate account: '
+          '${error.toString().replaceFirst('Exception: ', '')}');
     } finally {
       if (mounted) setState(() => _changingStatus = false);
     }

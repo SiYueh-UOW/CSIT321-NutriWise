@@ -1,3 +1,4 @@
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../auth/auth_state.dart';
@@ -46,30 +47,45 @@ class _ApiConfigScreenState extends State<ApiConfigScreen> {
   Future<void> _load() async {
     try {
       final token = context.read<AuthState>().accessToken;
-      if (token == null) throw StateError('Please log in as an admin.');
+      if (token == null) {
+        throw StateError('Please log in as an admin.');
+      }
+
       final data = await _api.getExternalConfigs(token);
       final recipe = data['recipe'] ?? <String, dynamic>{};
       final food = data['food'] ?? <String, dynamic>{};
+
       if (!mounted) return;
+
       setState(() {
-        _recipeEndpointController.text = recipe['base_url']?.toString() ?? '';
-        _recipeKeyController.text = recipe['api_key_env_var']?.toString() ?? '';
+        _recipeEndpointController.text =
+            recipe['base_url']?.toString() ?? '';
+        _recipeKeyController.text =
+            recipe['api_key_env_var']?.toString() ?? '';
         _recipeEnabled = recipe['is_enabled'] == true;
         _recipeKeyReady = recipe['key_configured'] == true;
-        _foodEndpointController.text = food['base_url']?.toString() ?? '';
-        _foodKeyController.text = food['api_key_env_var']?.toString() ?? '';
+
+        _foodEndpointController.text =
+            food['base_url']?.toString() ?? '';
+        _foodKeyController.text =
+            food['api_key_env_var']?.toString() ?? '';
         _foodEnabled = food['is_enabled'] == true;
         _foodKeyReady = food['key_configured'] == true;
+
         _loaded = true;
       });
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not load external API settings: $e')),
+          SnackBar(
+            content: Text('Could not load external API settings: $e'),
+          ),
         );
       }
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) {
+        setState(() => _busy = false);
+      }
     }
   }
 
@@ -77,71 +93,120 @@ class _ApiConfigScreenState extends State<ApiConfigScreen> {
     TextEditingController url,
     TextEditingController key,
     bool enabled,
-  ) => url.text.trim().isNotEmpty || key.text.trim().isNotEmpty || enabled;
+  ) {
+    return url.text.trim().isNotEmpty ||
+        key.text.trim().isNotEmpty ||
+        enabled;
+  }
 
   bool _validConfiguration(String url, String key) {
     final uri = Uri.tryParse(url);
-    if (uri == null || uri.scheme != 'https' || uri.host.isEmpty ||
-        uri.userInfo.isNotEmpty || uri.hasFragment) {
+
+    if (uri == null ||
+        uri.scheme != 'https' ||
+        uri.host.isEmpty ||
+        uri.userInfo.isNotEmpty ||
+        uri.hasFragment) {
       return false;
     }
-    return key.isEmpty || RegExp(r'^[A-Z][A-Z0-9_]*$').hasMatch(key);
+
+    return key.isEmpty ||
+        RegExp(r'^[A-Z][A-Z0-9_]*$').hasMatch(key);
   }
 
   Future<void> _handleSave() async {
     if (_busy || !_loaded) return;
+
     final recipeUrl = _recipeEndpointController.text.trim();
     final recipeKey = _recipeKeyController.text.trim();
     final foodUrl = _foodEndpointController.text.trim();
     final foodKey = _foodKeyController.text.trim();
+
     final saveRecipe = _hasConfiguration(
-      _recipeEndpointController, _recipeKeyController, _recipeEnabled);
+      _recipeEndpointController,
+      _recipeKeyController,
+      _recipeEnabled,
+    );
+
     final saveFood = _hasConfiguration(
-      _foodEndpointController, _foodKeyController, _foodEnabled);
+      _foodEndpointController,
+      _foodKeyController,
+      _foodEnabled,
+    );
 
     if (!saveRecipe && !saveFood) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Enter at least one provider configuration.')),
+        const SnackBar(
+          content: Text('Enter at least one provider configuration.'),
+        ),
       );
       return;
     }
-    if ((saveRecipe && !_validConfiguration(recipeUrl, recipeKey)) ||
-        (saveFood && !_validConfiguration(foodUrl, foodKey))) {
+
+    if ((saveRecipe &&
+            !_validConfiguration(recipeUrl, recipeKey)) ||
+        (saveFood &&
+            !_validConfiguration(foodUrl, foodKey))) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text(
-          'Each configured provider needs a valid HTTPS URL. '
-          'Key variable names must use capital letters, numbers and underscores.',
-        )),
+        const SnackBar(
+          content: Text(
+            'Each configured provider needs a valid HTTPS URL. '
+            'Key variable names must use capital letters, numbers and underscores.',
+          ),
+        ),
       );
       return;
     }
 
     setState(() => _busy = true);
+
     try {
       final token = context.read<AuthState>().accessToken;
-      if (token == null) throw StateError('Please log in as an admin.');
-      // An unused provider can remain blank; don't force a fictional endpoint.
+      if (token == null) {
+        throw StateError('Please log in as an admin.');
+      }
+
       if (saveRecipe) {
-        await _api.setExternalConfig(token, 'recipe',
-          baseUrl: recipeUrl, apiKeyEnvVar: recipeKey, enabled: _recipeEnabled);
+        await _api.setExternalConfig(
+          token,
+          'recipe',
+          baseUrl: recipeUrl,
+          apiKeyEnvVar: recipeKey,
+          enabled: _recipeEnabled,
+        );
       }
+
       if (saveFood) {
-        await _api.setExternalConfig(token, 'food',
-          baseUrl: foodUrl, apiKeyEnvVar: foodKey, enabled: _foodEnabled);
+        await _api.setExternalConfig(
+          token,
+          'food',
+          baseUrl: foodUrl,
+          apiKeyEnvVar: foodKey,
+          enabled: _foodEnabled,
+        );
       }
+
       if (!mounted) return;
+
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('External API settings saved')),
+        const SnackBar(
+          content: Text('External API settings saved'),
+        ),
       );
+
       Navigator.pop(context);
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not save API settings: $e')),
+          SnackBar(
+            content: Text('Could not save API settings: $e'),
+          ),
         );
       }
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) {
+        setState(() => _busy = false);
+      }
     }
   }
 
@@ -149,7 +214,8 @@ class _ApiConfigScreenState extends State<ApiConfigScreen> {
     if (!hasUrl) return 'Not configured';
     if (!enabled) return 'Disabled';
     if (!keyReady) return 'Key missing';
-    return 'Configured'; // Not a live connection test.
+
+    return 'Configured';
   }
 
   @override
@@ -159,8 +225,17 @@ class _ApiConfigScreenState extends State<ApiConfigScreen> {
       appBar: AppBar(
         backgroundColor: AppColors.background,
         elevation: 0,
-        iconTheme: const IconThemeData(color: AppColors.textPrimary),
-        title: const Text('External API Config', style: TextStyle(color: AppColors.textPrimary, fontFamily: 'Fraunces', fontSize: 18)),
+        iconTheme: const IconThemeData(
+          color: AppColors.textPrimary,
+        ),
+        title: const Text(
+          'External API Config',
+          style: TextStyle(
+            color: AppColors.textPrimary,
+            fontFamily: 'Fraunces',
+            fontSize: 18,
+          ),
+        ),
       ),
       body: SafeArea(
         child: Column(
@@ -170,32 +245,71 @@ class _ApiConfigScreenState extends State<ApiConfigScreen> {
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
                 children: [
-                  const Text('RECIPE DATA SERVICE', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.textMuted)),
+                  const Text(
+                    'RECIPE DATA SERVICE',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.textMuted,
+                    ),
+                  ),
                   const SizedBox(height: 10),
                   _serviceCard(
-                    statusLabel: _status(_recipeEnabled, _recipeEndpointController.text.trim().isNotEmpty, _recipeKeyReady),
+                    statusLabel: _status(
+                      _recipeEnabled,
+                      _recipeEndpointController.text.trim().isNotEmpty,
+                      _recipeKeyReady,
+                    ),
                     statusColor: AppColors.green,
                     statusBg: const Color(0xFFE7F0EA),
                     endpointController: _recipeEndpointController,
                     keyController: _recipeKeyController,
                     enabled: _recipeEnabled,
-                    onEnabledChanged: (v) => setState(() => _recipeEnabled = v),
-                    footer: const Text('Configuration only. Provider connectivity is not tested.', style: TextStyle(fontSize: 11, color: AppColors.textMuted)),
+                    onEnabledChanged: (v) {
+                      setState(() => _recipeEnabled = v);
+                    },
+                    footer: const Text(
+                      'Configuration only. Provider connectivity is not tested.',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: AppColors.textMuted,
+                      ),
+                    ),
                     cardColor: Colors.white,
                     cardBorder: AppColors.cardBorder,
                   ),
                   const SizedBox(height: 20),
-                  const Text('FOOD DATABASE SERVICE', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.textMuted)),
+                  const Text(
+                    'FOOD DATABASE SERVICE',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.textMuted,
+                    ),
+                  ),
                   const SizedBox(height: 10),
                   _serviceCard(
-                    statusLabel: _status(_foodEnabled, _foodEndpointController.text.trim().isNotEmpty, _foodKeyReady),
+                    statusLabel: _status(
+                      _foodEnabled,
+                      _foodEndpointController.text.trim().isNotEmpty,
+                      _foodKeyReady,
+                    ),
                     statusColor: const Color(0xFF9A5A30),
                     statusBg: const Color(0xFFF6DCC4),
                     endpointController: _foodEndpointController,
                     keyController: _foodKeyController,
                     enabled: _foodEnabled,
-                    onEnabledChanged: (v) => setState(() => _foodEnabled = v),
-                    footer: const Text('Set the API key on the backend server. No live connection check has run.', style: TextStyle(fontSize: 11, color: Color(0xFF7A4A28))),
+                    onEnabledChanged: (v) {
+                      setState(() => _foodEnabled = v);
+                    },
+                    footer: const Text(
+                      'Set the API key on the backend server. '
+                      'No live connection check has run.',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: Color(0xFF7A4A28),
+                      ),
+                    ),
                     cardColor: const Color(0xFFFBEADF),
                     cardBorder: const Color(0xFFF0CBAE),
                   ),
@@ -211,9 +325,16 @@ class _ApiConfigScreenState extends State<ApiConfigScreen> {
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppColors.green,
                     foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
                   ),
-                  child: Text(_busy ? 'Loading...' : 'Save changes', style: const TextStyle(fontWeight: FontWeight.w600)),
+                  child: Text(
+                    _busy ? 'Loading...' : 'Save changes',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -248,30 +369,69 @@ class _ApiConfigScreenState extends State<ApiConfigScreen> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Text('Status', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+              const Text(
+                'Status',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-                decoration: BoxDecoration(color: statusBg, borderRadius: BorderRadius.circular(999)),
-                child: Text(statusLabel, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: statusColor)),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 3,
+                ),
+                decoration: BoxDecoration(
+                  color: statusBg,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  statusLabel,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: statusColor,
+                  ),
+                ),
               ),
             ],
           ),
           const SizedBox(height: 12),
-          const Text('API endpoint', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+          const Text(
+            'API endpoint',
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
           const SizedBox(height: 6),
           _inlineField(endpointController),
           const SizedBox(height: 12),
-          const Text('API key env var (not the secret)', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+          const Text(
+            'API key env var (not the secret)',
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
           const SizedBox(height: 6),
           _inlineField(keyController),
           const SizedBox(height: 12),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Text('Enable provider', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+              const Text(
+                'Enable provider',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
               Switch(
                 value: enabled,
-                onChanged: _busy || !_loaded ? null : onEnabledChanged,
+                onChanged: _busy || !_loaded
+                    ? null
+                    : onEnabledChanged,
                 activeColor: AppColors.green,
               ),
             ],
@@ -292,14 +452,21 @@ class _ApiConfigScreenState extends State<ApiConfigScreen> {
         isDense: true,
         filled: true,
         fillColor: Colors.white,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 12,
+          vertical: 12,
+        ),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(10),
-          borderSide: const BorderSide(color: AppColors.cardBorder),
+          borderSide: const BorderSide(
+            color: AppColors.cardBorder,
+          ),
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(10),
-          borderSide: const BorderSide(color: AppColors.cardBorder),
+          borderSide: const BorderSide(
+            color: AppColors.cardBorder,
+          ),
         ),
       ),
     );

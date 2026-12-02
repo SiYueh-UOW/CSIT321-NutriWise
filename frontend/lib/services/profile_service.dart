@@ -62,6 +62,37 @@ class ProfileService {
     return Map<String, dynamic>.from(jsonDecode(response.body) as Map);
   }
 
+  /// Update only the display name, leaving height/weight/date of birth
+  /// untouched (the backend only changes fields that are actually present
+  /// in the request body).
+  Future<Map<String, dynamic>> updateDisplayName({
+    required String accessToken,
+    required String displayName,
+  }) async {
+    final response = await http.put(
+      Uri.parse('$baseUrl/me/profile'),
+      headers: {
+        'Authorization': 'Bearer $accessToken',
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+      },
+      body: jsonEncode({'display_name': displayName.trim()}),
+    ).timeout(const Duration(seconds: 15));
+    if (response.statusCode != 200) {
+      String detail = 'Could not save your name (HTTP ${response.statusCode}).';
+      try {
+        final data = jsonDecode(response.body);
+        if (data is Map && data['detail'] is String) {
+          detail = data['detail'] as String;
+        }
+      } catch (_) {
+        // The server did not return a JSON error.
+      }
+      throw Exception(detail);
+    }
+    return Map<String, dynamic>.from(jsonDecode(response.body) as Map);
+  }
+
   Future<Map<String, dynamic>> updateProfile({
     required String accessToken,
     required double heightCm,

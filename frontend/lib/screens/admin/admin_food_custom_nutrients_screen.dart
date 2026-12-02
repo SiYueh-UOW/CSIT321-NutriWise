@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../../auth/auth_state.dart';
 import '../../services/admin_food_nutrients_service.dart';
 import '../../theme.dart';
+import '../../widgets/app_message.dart';
 
 /// US#18 phase 2B.1: store custom nutrient values per food's default serving.
 /// Food logs and reports will be connected in the next stage.
@@ -112,6 +113,7 @@ class _AdminFoodCustomNutrientsScreenState
     try {
       await _service.saveFood(token, widget.foodId, values);
       if (!mounted) return;
+      showSuccessMessage(context, 'Nutrient values saved.');
       Navigator.pop(context, true);
     } catch (error) {
       if (!mounted) return;

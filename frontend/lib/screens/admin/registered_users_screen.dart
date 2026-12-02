@@ -5,6 +5,7 @@ import '../../auth/auth_state.dart';
 import '../../services/admin_registered_users_service.dart';
 import '../../theme.dart';
 import '../../widgets/admin_bottom_nav.dart';
+import '../../widgets/app_message.dart';
 
 /// US#15 — Read-only registered user overview, backed by FastAPI and MySQL.
 /// This screen intentionally does not claim to know last-active dates, since
@@ -85,9 +86,7 @@ class _RegisteredUsersScreenState extends State<RegisteredUsersScreen> {
     } catch (error) {
       if (!mounted) return;
       setState(() => _loadingMore = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not load more users: $error')),
-      );
+      showErrorMessage(context, 'Could not load more users: $error');
     }
   }
 

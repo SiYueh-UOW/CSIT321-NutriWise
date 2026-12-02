@@ -7,6 +7,7 @@ import '../../auth/auth_state.dart';
 import '../../services/admin_recipe_records_service.dart';
 import '../../theme.dart';
 import '../../widgets/admin_bottom_nav.dart';
+import '../../widgets/app_message.dart';
 
 /// US#14 — Recipe Records backed by the real MySQL recipes catalogue.
 /// The existing Records tabs, search, cards and bottom navigation are retained.
@@ -108,9 +109,7 @@ class _RecipeRecordsScreenState extends State<RecipeRecordsScreen> {
     } catch (error) {
       if (!mounted || requestId != _requestId) return;
       setState(() => _loadingMore = false);
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text('Could not load more recipes: $error'),
-      ));
+      showErrorMessage(context, 'Could not load more recipes: $error');
     }
   }
 
@@ -175,15 +174,11 @@ class _RecipeRecordsScreenState extends State<RecipeRecordsScreen> {
     try {
       await _service.deleteRecipe(token, record.id);
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Recipe record removed.')),
-      );
+      showSuccessMessage(context, 'Recipe record removed.');
       await _reload();
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(error.toString().replaceFirst('Exception: ', '')),
-      ));
+      showErrorMessage(context, error.toString().replaceFirst('Exception: ', ''));
     } finally {
       if (mounted) setState(() => _deletingId = null);
     }

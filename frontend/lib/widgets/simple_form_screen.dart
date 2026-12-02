@@ -78,6 +78,7 @@ class AppFormField extends StatelessWidget {
   final TextInputType? keyboardType;
   final String? errorText;
   final ValueChanged<String>? onChanged;
+  final bool enabled;
 
   const AppFormField({
     super.key,
@@ -88,6 +89,7 @@ class AppFormField extends StatelessWidget {
     this.keyboardType,
     this.errorText,
     this.onChanged,
+    this.enabled = true,
   });
 
   @override
@@ -102,6 +104,7 @@ class AppFormField extends StatelessWidget {
           obscureText: obscure,
           keyboardType: keyboardType,
           onChanged: onChanged,
+          enabled: enabled,
           decoration: InputDecoration(
             hintText: hint,
             errorText: errorText,

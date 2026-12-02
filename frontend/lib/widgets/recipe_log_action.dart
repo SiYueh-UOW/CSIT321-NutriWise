@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../auth/auth_state.dart';
 import '../services/recipe_log_service.dart';
+import 'app_message.dart';
 
 class _RecipeLogChoice {
   final double servings;
@@ -98,9 +99,7 @@ Future<void> showLogRecipeDialog(
 
   final accessToken = context.read<AuthState>().accessToken;
   if (accessToken == null || accessToken.isEmpty) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Please log in again.')),
-    );
+    showErrorMessage(context, 'Please log in again.');
     return;
   }
   try {
@@ -111,13 +110,9 @@ Future<void> showLogRecipeDialog(
       mealType: choice.mealType,
     );
     if (!context.mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('$recipeName added to your food diary.')),
-    );
+    showSuccessMessage(context, '$recipeName added to your food diary.');
   } catch (error) {
     if (!context.mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('Could not log recipe: $error')),
-    );
+    showErrorMessage(context, 'Could not log recipe: $error');
   }
 }

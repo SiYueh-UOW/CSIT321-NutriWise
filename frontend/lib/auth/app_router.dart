@@ -4,7 +4,7 @@ import 'auth_state.dart';
 import 'access_denied_screen.dart';
 import 'login_screen.dart';
 import 'signup_screen.dart';
-import '../screens/user/forgot_password_screen.dart';
+import 'forgot_password_screen.dart';
 
 // Admin
 import '../screens/admin/admin_account_settings_screen.dart';
@@ -43,7 +43,6 @@ import '../screens/user/profile_screen.dart';
 import '../screens/user/profile_edit_screen.dart';
 import '../screens/user/goals_screen.dart';
 import '../screens/user/recipes_screen.dart';
-import '../screens/user/recipe_detail_screen.dart';
 import '../screens/user/recipe_edit_screen.dart';
 import '../screens/user/recommendations_screen.dart';
 import '../screens/user/history_screen.dart';
@@ -56,9 +55,6 @@ import '../screens/user/log_water_screen.dart';
 import '../screens/user/notifications_screen.dart';
 import '../screens/user/profile_delete_screen.dart';
 import '../screens/user/change_password_screen.dart';
-import '../screens/user/recipe_create_screen.dart';
-import '../screens/user/recipe_delete_screen.dart';
-import '../screens/user/recipe_search_screen.dart';
 import '../screens/user/reset_password_screen.dart';
 import '../screens/user/verify_reset_code_screen.dart';
 import '../screens/admin/user_profiles_screen.dart';
@@ -120,7 +116,6 @@ class AppRouter {
     '/profile-edit': AppRoute((_) => const ProfileEditScreen(), role: AppRole.user),
     '/goals': AppRoute((_) => const GoalsScreen(), role: AppRole.user),
     '/recipes': AppRoute((_) => const RecipesScreen(), role: AppRole.user),
-    '/recipe-detail': AppRoute((_) => const RecipeDetailScreen(), role: AppRole.user),
     '/recipe-edit': AppRoute((_) => const RecipeEditScreen(), role: AppRole.user),
     '/recommendations': AppRoute((_) => const RecommendationsScreen(), role: AppRole.user),
     '/history': AppRoute((_) => const HistoryScreen(), role: AppRole.user),
@@ -136,8 +131,6 @@ class AppRouter {
     '/change-password': AppRoute((_) => const ChangePasswordScreen(), role: AppRole.user),
     '/recipe-search': AppRoute((_) => const RecipesScreen(), role: AppRole.user),
     '/recipe-create': AppRoute((_) => const RecipesScreen(), role: AppRole.user),
-    '/recipe-delete': AppRoute((_) => const RecipeDeleteScreen(), role: AppRole.user),
-    
   };
 
   Route<dynamic> generate(RouteSettings settings) {

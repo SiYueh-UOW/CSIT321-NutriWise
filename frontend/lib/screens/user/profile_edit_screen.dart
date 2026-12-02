@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../../auth/auth_state.dart';
 import '../../services/profile_service.dart';
 import '../../theme.dart';
+import '../../widgets/app_message.dart';
 
 /// US#24: Edit saved profile details through FastAPI /me/profile.
 /// Age is derived from date of birth on the server, never stored as a fixed age.
@@ -81,9 +82,7 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
     if (_saving || _loading || !_formKey.currentState!.validate()) return;
     final token = context.read<AuthState>().accessToken;
     if (token == null || token.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please log in again.')),
-      );
+      showErrorMessage(context, 'Please log in again.');
       return;
     }
     setState(() { _saving = true; _error = null; });

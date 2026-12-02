@@ -7,6 +7,7 @@ import '../../services/admin_food_records_service.dart';
 import '../../theme.dart';
 import 'admin_food_custom_nutrients_screen.dart';
 import '../../widgets/simple_form_screen.dart';
+import '../../widgets/app_message.dart';
 
 /// US#17 — Edit a real food entry's nutritional values.
 /// Fetches the food by ID before editing so it never saves stale demo values.
@@ -160,6 +161,7 @@ class _NutritionEditScreenState extends State<NutritionEditScreen> {
         omega6G: omega6,
       );
       if (!mounted) return;
+      showSuccessMessage(context, 'Nutrition values updated.');
       Navigator.pop(context, true);
     } catch (error) {
       if (!mounted) return;

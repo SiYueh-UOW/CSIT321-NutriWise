@@ -1,10 +1,12 @@
+
 import 'package:flutter/material.dart';
 import '../../theme.dart';
 import '../../widgets/simple_form_screen.dart';
+import '../../widgets/app_message.dart';
 import '../../services/password_recovery_service.dart';
 
 /// Reset Password (Step 3 of 3). Covers US#41.
-/// Original NutriWise form layout with real FastAPI integration.
+/// Preserves the NutriWise form layout and uses FastAPI to reset the password.
 class ResetPasswordScreen extends StatefulWidget {
   const ResetPasswordScreen({super.key});
 
@@ -26,38 +28,56 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
 
   Future<void> _resetPassword() async {
     if (_busy) return;
+
     final args = ModalRoute.of(context)?.settings.arguments;
     if (args is! Map || args['email'] is! String || args['code'] is! String) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please start from Forgot password.')),
-      );
+      showErrorMessage(context, 'Please start from Forgot password.');
       return;
     }
-    if (_passwordController.text.length < 8 ||
-        _passwordController.text != _confirmController.text) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Passwords must match and have at least 8 characters.')),
-      );
+
+    final password = _passwordController.text;
+    final confirm = _confirmController.text;
+
+    if (password.length < 8) {
+      showErrorMessage(context, 'Password must be at least 8 characters.');
       return;
     }
+
+    if (password != confirm) {
+      showErrorMessage(context, 'Passwords do not match.');
+      return;
+    }
+
     setState(() => _busy = true);
+
     try {
       await PasswordRecoveryService().reset(
         args['email'] as String,
         args['code'] as String,
-        _passwordController.text,
+        password,
       );
+
       if (!mounted) return;
+
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Password updated. Please log in again.')),
+        const SnackBar(
+          content: Text('Password updated. Please log in again.'),
+        ),
       );
-      Navigator.pushNamedAndRemoveUntil(context, '/login', (route) => false);
+
+      Navigator.pushNamedAndRemoveUntil(
+        context,
+        '/login',
+        (route) => false,
+      );
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not reset password: $e')),
-        );
-      }
+      if (!mounted) return;
+
+      showErrorMessage(
+        context,
+        'Could not reset password: '
+        '${e.toString().replaceFirst('Exception: ', '')}',
+      );
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -70,7 +90,10 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
       saveLabel: _busy ? 'Saving...' : 'Reset password',
       onSave: _resetPassword,
       fields: [
-        const Text('Step 3 of 3', style: AppTextStyles.label),
+        const Text(
+          'Step 3 of 3',
+          style: AppTextStyles.label,
+        ),
         const SizedBox(height: 10),
         AppFormField(
           label: 'New password',

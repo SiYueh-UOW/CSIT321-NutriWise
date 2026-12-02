@@ -5,6 +5,7 @@ import '../../auth/auth_state.dart';
 import '../../models/app_models.dart';
 import '../../services/admin_account_management_service.dart';
 import '../../theme.dart';
+import '../../widgets/app_message.dart';
 
 /// UA-06 — Suspend an existing account with a mandatory reason and confirmation.
 /// Uses the actual MySQL account ID passed by UserAccountEditScreen.
@@ -107,6 +108,7 @@ class _UserAccountSuspendScreenState extends State<UserAccountSuspendScreen> {
     try {
       await _service.suspendUser(token, _userId!, reason: reason);
       if (!mounted) return;
+      showSuccessMessage(context, 'Account suspended.');
       Navigator.pop(context, true); // Edit screen then returns to Accounts.
     } catch (error) {
       if (!mounted) return;

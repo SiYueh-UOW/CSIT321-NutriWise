@@ -6,6 +6,7 @@ import '../../services/recipe_library_service.dart';
 import '../../theme.dart';
 import '../../widgets/user_bottom_nav.dart';
 import '../../widgets/app_widgets.dart';
+import '../../widgets/app_message.dart';
 import 'library_recipe_detail_screen.dart';
 import 'recipe_edit_screen.dart';
 
@@ -72,9 +73,7 @@ class _RecipesScreenState extends State<RecipesScreen> {
     if (_savingIds.contains(recipe.recipeId)) return;
     final token = context.read<AuthState>().accessToken;
     if (token == null || token.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please log in again.')),
-      );
+      showErrorMessage(context, 'Please log in again.');
       return;
     }
     final next = !_savedIds.contains(recipe.recipeId);
@@ -91,9 +90,7 @@ class _RecipesScreenState extends State<RecipesScreen> {
       });
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not update saved recipes: $e')),
-      );
+      showErrorMessage(context, 'Could not update saved recipes: $e');
     } finally {
       if (mounted) setState(() => _savingIds.remove(recipe.recipeId));
     }
@@ -108,9 +105,7 @@ class _RecipesScreenState extends State<RecipesScreen> {
       await _loadRecipes();
       if (!mounted) return;
       setState(() { _query = ''; _controller.clear(); _filter = _RecipeFilter.mine; });
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Recipe saved to MySQL.')),
-      );
+      // recipe_edit_screen.dart already shows a success message on save.
     }
   }
 

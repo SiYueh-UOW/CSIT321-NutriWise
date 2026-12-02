@@ -6,6 +6,7 @@ import '../../models/app_models.dart';
 import '../../services/admin_profiles_service.dart';
 import '../../theme.dart';
 import '../../widgets/simple_form_screen.dart';
+import '../../widgets/app_message.dart';
 
 /// US#5 — Update an existing personal profile through FastAPI / MySQL.
 /// Route argument: UserProfile (the real numeric user ID is in profile.id).
@@ -156,10 +157,8 @@ class _UserProfileEditScreenState extends State<UserProfileEditScreen> {
         weightKg: weightText.isNotEmpty ? weight : null,
       );
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text('Profile updated: ${result.displayName}. '
-            'BMI: ${result.bmi?.toStringAsFixed(1) ?? 'Not provided'}'),
-      ));
+      showSuccessMessage(context, 'Profile updated: ${result.displayName}. '
+          'BMI: ${result.bmi?.toStringAsFixed(1) ?? 'Not provided'}');
       Navigator.pop(context, true);
     } catch (error) {
       if (!mounted) return;

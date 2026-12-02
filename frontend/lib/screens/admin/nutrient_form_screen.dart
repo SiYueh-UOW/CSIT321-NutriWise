@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../../auth/auth_state.dart';
 import '../../services/admin_nutrients_service.dart';
 import '../../theme.dart';
+import '../../widgets/app_message.dart';
 
 /// Add or edit custom nutrient definitions. Core nutrients stay read-only.
 /// A custom definition does not yet affect live food logging/reporting.
@@ -66,12 +67,15 @@ class _NutrientFormScreenState extends State<NutrientFormScreen> {
     try {
       if (_original == null) {
         await _service.create(token, name: trimmed, unit: _unit);
+        if (!mounted) return;
+        showSuccessMessage(context, 'Nutrient added.');
       } else {
         final id = _original!.customId;
         if (id == null) throw Exception('Only custom definitions can be edited.');
         await _service.update(token, id, name: trimmed, isActive: _isActive);
+        if (!mounted) return;
+        showSuccessMessage(context, 'Nutrient updated.');
       }
-      if (!mounted) return;
       Navigator.pop(context, true);
     } catch (error) {
       if (!mounted) return;

@@ -5,6 +5,7 @@ import '../../auth/auth_state.dart';
 import '../../services/admin_profiles_service.dart';
 import '../../theme.dart';
 import '../../widgets/simple_form_screen.dart';
+import '../../widgets/app_message.dart';
 
 /// US#3 — Create personal details for an EXISTING standard user account.
 /// An account was already created on the Accounts tab; this screen never
@@ -130,10 +131,8 @@ class _UserProfileCreateScreenState extends State<UserProfileCreateScreen> {
         weightKg: weight!,
       );
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text('Profile created for ${created.displayName}. '
-          'BMI: ${created.bmi?.toStringAsFixed(1) ?? 'Not provided'}'),
-      ));
+      showSuccessMessage(context, 'Profile created for ${created.displayName}. '
+          'BMI: ${created.bmi?.toStringAsFixed(1) ?? 'Not provided'}');
       Navigator.pop(context, true);
     } catch (error) {
       if (!mounted) return;

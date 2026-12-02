@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import '../../auth/auth_state.dart';
 import '../../services/account_security_service.dart';
 import '../../theme.dart';
+import '../../widgets/app_message.dart';
 
 /// Change the signed-in user's password with current-password verification.
 class ChangePasswordScreen extends StatefulWidget {
@@ -50,12 +51,9 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
       if (!mounted) return;
       // Clear the client session. Previously issued JWTs still expire according
       // to their existing server-side expiry; this does not revoke them.
-      final messenger = ScaffoldMessenger.of(context);
+      showSuccessMessage(context, 'Password changed. Please log in with your new password.');
       auth.logout();
       Navigator.pushNamedAndRemoveUntil(context, '/login', (route) => false);
-      messenger.showSnackBar(
-        const SnackBar(content: Text('Password changed. Please log in with your new password.')),
-      );
     } catch (e) {
       if (!mounted) return;
       setState(() => _error = e.toString().replaceFirst('Exception: ', ''));

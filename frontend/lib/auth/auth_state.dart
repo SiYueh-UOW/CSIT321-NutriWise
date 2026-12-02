@@ -21,6 +21,8 @@ class AuthState extends ChangeNotifier {
   AppRole? role;
   String? email;
   String? accessToken;
+  int? userId;
+  String? fullName;
 
   // FastAPI running locally on your computer.
   // This URL is for testing Flutter in Chrome.
@@ -99,6 +101,10 @@ class AuthState extends ChangeNotifier {
     // Store the authenticated session in memory.
     accessToken = token;
     this.email = userEmail is String ? userEmail : email.trim();
+    final id = user['id'];
+    userId = id is num ? id.toInt() : null;
+    final name = user['full_name'];
+    fullName = name is String ? name : null;
 
     // Role comes from FastAPI, never from the typed email.
     role = userRole == 'admin'
@@ -148,6 +154,8 @@ class AuthState extends ChangeNotifier {
     role = null;
     email = null;
     accessToken = null;
+    userId = null;
+    fullName = null;
 
     notifyListeners();
   }

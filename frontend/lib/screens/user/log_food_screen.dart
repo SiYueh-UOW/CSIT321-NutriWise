@@ -7,6 +7,7 @@ import '../../services/food_log_service.dart';
 import '../../state/app_state.dart';
 import '../../theme.dart';
 import '../../widgets/app_widgets.dart';
+import '../../widgets/app_message.dart';
 
 class LogFoodArgs {
   /// A food selected from the food search screen (new log).
@@ -122,9 +123,7 @@ class _LogFoodScreenState extends State<LogFoodScreen> {
 
     final quantity = _grams;
     if (!quantity.isFinite || quantity <= 0) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Enter a serving amount above 0 $_unit')),
-      );
+      showErrorMessage(context, 'Enter a serving amount above 0 $_unit');
       return;
     }
 
@@ -142,9 +141,7 @@ class _LogFoodScreenState extends State<LogFoodScreen> {
 
     final token = context.read<AuthState>().accessToken;
     if (token == null || token.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please log in again.')),
-      );
+      showErrorMessage(context, 'Please log in again.');
       return;
     }
 
@@ -153,11 +150,7 @@ class _LogFoodScreenState extends State<LogFoodScreen> {
     if (saved == null) {
       foodId = int.tryParse(_food!.id);
       if (foodId == null || foodId <= 0) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('This food is not linked to the MySQL database.'),
-          ),
-        );
+        showErrorMessage(context, 'This food is not linked to the database.');
         return;
       }
     }
@@ -175,6 +168,7 @@ class _LogFoodScreenState extends State<LogFoodScreen> {
         debugPrint('>>> FOOD LOG UPDATED IN MYSQL: ${updatedLog.id} <<<');
 
         if (!mounted) return;
+        showSuccessMessage(context, 'Food log updated.');
         // Return success to the diary. The diary then refetches from MySQL.
         Navigator.pop(context, true);
       } else {
@@ -190,6 +184,7 @@ class _LogFoodScreenState extends State<LogFoodScreen> {
         // Keep the existing demo dashboard updated until its backend
         // integration is done. MySQL is the source of truth for the diary.
         context.read<AppState>().addLog(_food!, quantity, _meal);
+        showSuccessMessage(context, 'Food logged successfully.');
         Navigator.pushNamedAndRemoveUntil(
           context,
           '/dashboard',
@@ -199,9 +194,7 @@ class _LogFoodScreenState extends State<LogFoodScreen> {
     } catch (e) {
       debugPrint('>>> FOOD LOG SAVE/UPDATE ERROR: $e <<<');
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not save food log: $e')),
-      );
+      showErrorMessage(context, 'Could not save food log: $e');
     } finally {
       if (mounted) setState(() => _saving = false);
     }

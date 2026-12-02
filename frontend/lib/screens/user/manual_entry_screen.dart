@@ -6,6 +6,7 @@ import '../../models/food.dart';
 import '../../services/manual_food_service.dart';
 import '../../theme.dart';
 import '../../widgets/app_widgets.dart';
+import '../../widgets/app_message.dart';
 import 'log_food_screen.dart';
 
 /// US#35 — create a user-private food in MySQL, then open the diary logger.
@@ -69,15 +70,13 @@ class _ManualEntryScreenState extends State<ManualEntryScreen> {
       error = 'One of the nutrient amounts is too large.';
     }
     if (error != null) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error)));
+      showErrorMessage(context, error);
       return;
     }
 
     final token = context.read<AuthState>().accessToken;
     if (token == null || token.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please log in again.')),
-      );
+      showErrorMessage(context, 'Please log in again.');
       return;
     }
 
@@ -109,9 +108,7 @@ class _ManualEntryScreenState extends State<ManualEntryScreen> {
       );
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not save food: $e')),
-      );
+      showErrorMessage(context, 'Could not save food: $e');
     } finally {
       if (mounted) setState(() => _saving = false);
     }
