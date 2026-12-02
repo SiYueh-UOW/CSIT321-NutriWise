@@ -114,6 +114,41 @@ class AuthState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Exchange a Google-issued ID token for a NutriWise JWT.
+  /// Google OAuth credentials and account linking are configured separately.
+  Future<void> loginWithGoogleIdToken(String idToken) async {
+    http.Response response;
+    try {
+      response = await http.post(
+        Uri.parse('$baseUrl/auth/google'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({'id_token': idToken}),
+      ).timeout(const Duration(seconds: 20));
+    } catch (_) {
+      throw AuthException('Cannot contact NutriWise Google login backend.');
+    }
+    Map<String, dynamic> data;
+    try {
+      data = jsonDecode(response.body) as Map<String, dynamic>;
+    } catch (_) {
+      throw AuthException('Unexpected Google login response.');
+    }
+    if (response.statusCode != 200) {
+      throw AuthException(data['detail'] is String
+          ? data['detail'] as String : 'Google login failed.');
+    }
+    final token = data['access_token'];
+    final user = data['user'];
+    if (token is! String || user is! Map<String, dynamic> ||
+        (user['role'] != 'admin' && user['role'] != 'user')) {
+      throw AuthException('Invalid Google login response.');
+    }
+    accessToken = token;
+    email = user['email'] as String?;
+    role = user['role'] == 'admin' ? AppRole.admin : AppRole.user;
+    notifyListeners();
+  }
+
   /// Clears the local authenticated session.
   void logout() {
     role = null;

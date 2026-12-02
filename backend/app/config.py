@@ -12,6 +12,15 @@ class Settings(BaseSettings):
     cors_origins: str = ""
     allow_localhost_cors: bool = True
 
+    # Password reset SMTP (use a testing inbox/sandbox during development).
+    smtp_host: str = ''
+    smtp_port: int = 587
+    smtp_username: str = ''
+    smtp_password: str = ''
+    smtp_from_email: str = ''
+    # OAuth 2.0 Web client ID (public identifier, configured in Google Cloud).
+    google_client_id: str = ''
+
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
 
