@@ -1,30 +1,97 @@
+
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import '../../auth/auth_state.dart';
+import '../../services/admin_settings_service.dart';
 import '../../theme.dart';
 import '../../widgets/simple_form_screen.dart';
 
 /// Notification preferences sub-screen, reached from Account (US#2).
-/// Lets the admin choose which system events notify them. No new User
-/// Story needed — an extra wireframe step under US#2, same pattern as
-/// the Add/Edit Nutrient form under US#18.
+/// Preserves the original custom toggle cards and descriptions.
 class AdminNotificationPreferencesScreen extends StatefulWidget {
   const AdminNotificationPreferencesScreen({super.key});
 
   @override
-  State<AdminNotificationPreferencesScreen> createState() => _AdminNotificationPreferencesScreenState();
+  State<AdminNotificationPreferencesScreen> createState() =>
+      _AdminNotificationPreferencesScreenState();
 }
 
-class _AdminNotificationPreferencesScreenState extends State<AdminNotificationPreferencesScreen> {
+class _AdminNotificationPreferencesScreenState
+    extends State<AdminNotificationPreferencesScreen> {
   bool _newRegistrations = true;
   bool _suspiciousActivity = true;
   bool _flaggedContent = true;
   bool _systemErrors = true;
   bool _weeklySummary = false;
+  bool _busy = true;
+  bool _loaded = false;
+  final _api = AdminSettingsService();
+
+  @override
+  void initState() {
+    super.initState();
+    Future.microtask(_load);
+  }
+
+  Future<void> _load() async {
+    try {
+      final token = context.read<AuthState>().accessToken;
+      if (token == null) throw StateError('Please log in as an admin.');
+      final data = await _api.getPreferences(token);
+      if (!mounted) return;
+      setState(() {
+        _newRegistrations = data['new_registrations'] == true;
+        _suspiciousActivity = data['suspicious_activity'] == true;
+        _flaggedContent = data['flagged_content'] == true;
+        _systemErrors = data['system_errors'] == true;
+        _weeklySummary = data['weekly_summary'] == true;
+        _loaded = true;
+      });
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not load preferences: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _save() async {
+    if (_busy || !_loaded) return;
+    setState(() => _busy = true);
+    try {
+      final token = context.read<AuthState>().accessToken;
+      if (token == null) throw StateError('Please log in as an admin.');
+      await _api.setPreferences(token, {
+        'new_registrations': _newRegistrations,
+        'suspicious_activity': _suspiciousActivity,
+        'flagged_content': _flaggedContent,
+        'system_errors': _systemErrors,
+        'weekly_summary': _weeklySummary,
+      });
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Preferences saved')),
+      );
+      Navigator.pop(context);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not save preferences: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     return SimpleFormScreen(
       title: 'Notification preferences',
-      saveLabel: 'Save preferences',
+      saveLabel: _busy ? 'Loading...' : 'Save preferences',
       fields: [
         _toggleRow(
           'New user registrations',
@@ -56,36 +123,22 @@ class _AdminNotificationPreferencesScreenState extends State<AdminNotificationPr
           _weeklySummary,
           (v) => setState(() => _weeklySummary = v),
         ),
+        const Text(
+          'These preferences are saved to your admin account. Actual alerts '
+          'and weekly digest delivery require a separate notification service.',
+          style: TextStyle(fontSize: 11, color: AppColors.textSecondary),
+        ),
       ],
-      onSave: () {
-        // TODO: send the updated preferences to the backend (there is no
-        // admin-notification-preferences endpoint yet). Steps to wire this
-        // up once the backend team adds one:
-        //   1. Add a method to a new/admin settings service, e.g.:
-        //        Future<void> updateNotificationPreferences(String token, Map<String, bool> prefs) async { ... }
-        //      that PUTs the map below to e.g. /admin/notification-preferences.
-        //   2. Load the saved values in initState() the same way (GET the
-        //      same endpoint) instead of the hardcoded defaults above.
-        //   3. Call it here in a try/catch before popping:
-        //        try {
-        //          await AdminSettingsService().updateNotificationPreferences(token, {
-        //            'newRegistrations': _newRegistrations,
-        //            'suspiciousActivity': _suspiciousActivity,
-        //            'flaggedContent': _flaggedContent,
-        //            'systemErrors': _systemErrors,
-        //            'weeklySummary': _weeklySummary,
-        //          });
-        //          showSuccessMessage(context, 'Preferences saved.');
-        //        } catch (e) {
-        //          showErrorMessage(context, 'Could not save preferences: $e');
-        //          return;
-        //        }
-        Navigator.pop(context);
-      },
+      onSave: _save,
     );
   }
 
-  Widget _toggleRow(String title, String subtitle, bool value, ValueChanged<bool> onChanged) {
+  Widget _toggleRow(
+    String title,
+    String subtitle,
+    bool value,
+    ValueChanged<bool> onChanged,
+  ) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       decoration: BoxDecoration(
@@ -99,15 +152,27 @@ class _AdminNotificationPreferencesScreenState extends State<AdminNotificationPr
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(title, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                Text(
+                  title,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
                 const SizedBox(height: 2),
-                Text(subtitle, style: const TextStyle(fontSize: 11, color: AppColors.textSecondary)),
+                Text(
+                  subtitle,
+                  style: const TextStyle(
+                    fontSize: 11,
+                    color: AppColors.textSecondary,
+                  ),
+                ),
               ],
             ),
           ),
           Switch(
             value: value,
-            onChanged: onChanged,
+            onChanged: _busy || !_loaded ? null : onChanged,
             activeColor: AppColors.green,
           ),
         ],

@@ -2,7 +2,7 @@
 
 **Stack:** Python · FastAPI · SQLAlchemy 2 · MySQL 8 · PyMySQL · Pydantic · JWT · pytest
 
-This README documents the `backend/` code in the NutriWise project snapshot reviewed on **30 November 2026**. API modules exist for the major FYP features; **full end-to-end QA, a shared deployment, and production hardening remain separate tasks**.
+This guide was revised on **3 December 2026** using the repository's previous README and the additional authentication/admin-settings migration and backend patch. **The developer's verified local MySQL schema has 31 tables.** This is a local development implementation: full end-to-end QA, shared deployment, production email delivery and production hardening remain separate tasks. Validate available routes on the running server at `/docs`.
 
 > If you are new to the project, read the [main README](../README.md) for the whole-system startup instructions.
 
@@ -18,6 +18,7 @@ backend/
 │   ├── nutrient_models.py       # Custom nutrient definitions / measurement models
 │   ├── custom_nutrient_goal_model.py
 │   ├── audit_log_model.py
+│   ├── auth_support_models.py     # Google identity, recovery-attempt and preference tables
 │   ├── schemas.py                # Pydantic request/response schemas
 │   ├── security.py               # bcrypt password hashing, JWT creation/decoding
 │   ├── deps.py                   # get_current_user, require_user, require_admin
@@ -26,6 +27,9 @@ backend/
 │   ├── timeutil.py               # Application-local time/date handling
 │   └── routers/
 │       ├── auth.py               # Registration, login and session revocation
+│       ├── account_recovery.py   # Email reset code, verify and reset password
+│       ├── google_auth.py        # Google ID-token endpoints (OAuth setup pending)
+│       ├── admin_preferences.py  # Notification preferences and API metadata
 │       ├── me.py                 # Profile, password, goals and account deletion
 │       ├── foods.py              # Food search and manual entry
 │       ├── food_logs.py          # User diary records
@@ -83,6 +87,14 @@ ACCESS_TOKEN_MINUTES=480
 APP_TIMEZONE=Asia/Singapore
 CORS_ORIGINS=
 ALLOW_LOCALHOST_CORS=true
+# Local password recovery can use Mailtrap Email Sandbox (private credentials only):
+SMTP_HOST=
+SMTP_PORT=587
+SMTP_USERNAME=
+SMTP_PASSWORD=
+SMTP_FROM_EMAIL=
+# Google Sign-In remains pending OAuth client setup:
+GOOGLE_CLIENT_ID=
 ```
 
 `DATABASE_URL` is parsed as a SQLAlchemy connection URL. Special characters in a MySQL username or password may need URL-encoding. The example doesn't create a MySQL account; set up appropriate database privileges separately. Use a dedicated development database user rather than the MySQL root account where practical.
@@ -106,47 +118,83 @@ Configuration behaviour:
 | `APP_TIMEZONE` | Application-local dates, default `Asia/Singapore` |
 | `CORS_ORIGINS` | Comma-separated allowed browser origins |
 | `ALLOW_LOCALHOST_CORS` | Allow localhost/127.0.0.1 browser origins during development |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL` | SMTP configuration for password recovery; Mailtrap sandbox used in local testing |
+| `GOOGLE_CLIENT_ID` | Google OAuth Web client ID; not configured in every developer environment |
 
 ## 4. Database setup and migrations
 
-The backend expects the **MySQL schema plus additive SQL changes**. Existing developers who already have working API/database access **must not rerun the entire SQL setup**.
+**MySQL is local unless the team explicitly configures a shared server.** `git pull` updates SQL *files* but never executes those SQL scripts against a teammate's MySQL instance.
 
-The current checked-in files include:
+Current development schema: **31 base tables**, verified against one developer's `nutriwise` database on 2 December 2026. The first 28 tables come from the earlier schema/migrations, and **three additional tables** are added by `nutriwise_missing_auth_features.sql`:
 
-| File | Purpose |
-|---|---|
-| `database/nutriwise_schema_updated` | Base schema for a **fresh/disposable** database; contains `DROP TABLE` statements |
-| `database/nutriwise_seed_data_updated` | Optional illustrative seed data for a fresh schema |
-| `database/nutriwise_additions.sql` | Additional tables, columns and indexes; includes **non-repeatable** alterations |
-| `database/nutriwise_roles.sql` | Roles, user-role association and related changes; **run once** |
-| `database/nutriwise_nutrient_phase2a.sql` | Custom nutrient definition/value tables |
-| `database/nutriwise_custom_nutrient_goals_phase2b5.sql` | Effective-dated custom nutrient goal table; after Phase 2A |
-| `database/nutriwise_token_version_phase2c8.sql` | Adds `users.token_version` for JWT revocation; **run once** |
+- `admin_notification_preferences`
+- `google_identities`
+- `reset_code_attempts`
 
-**Important differences from older documentation:** the snapshot contains `nutriwise_schema_updated` and `nutriwise_seed_data_updated` **without `.sql` extensions**. An older `database/README.md` refers to differently named files and earlier table counts. Avoid following that old filename/table-count guidance literally.
+Two further tables (`admin_notifications`, `content_flags`) are **not installed** in the verified 31-table schema; they belong to a separate, deferred migration. Notification *preferences* can be stored without them; actual notification events/delivery should not be claimed complete.
 
-For **a new, empty development database**, coordinate with the database maintainer to apply the base schema and required additive migrations in their dependency order, making a backup/checkpoint first. The SQL headers document prerequisites; `nutriwise_additions.sql` precedes `nutriwise_roles.sql`, Phase 2A precedes Phase 2B.5, and Phase 2C.8 comes after the `users` table is in place. Import the seed data only into an appropriate fresh/demo database. **Do not blindly replay all scripts against an established DB:** some `ALTER TABLE`, index creations and inserts are not idempotent.
+| SQL file (under `backend/database/`) | Purpose | Notes |
+|---|---|---|
+| `nutriwise_schema_updated` | Base schema: **19 tables** | Fresh/disposable databases **only**; contains `DROP TABLE` |
+| `nutriwise_seed_data_updated` | Optional demonstration foods/recipes | Intended for fresh/demo DB, no login accounts |
+| `nutriwise_additions.sql` | Food allergens, reset token, supported nutrients, API settings and modifications | Adds **4** unique tables; some `ALTER`/indexes are **run-once** |
+| `nutriwise_roles.sql` | Role table; `user_profiles` renamed `user_details` | Adds **1** table; **run once** |
+| `nutriwise_nutrient_phase2a.sql` | Custom nutrient definitions and food/log values | Adds **3** tables |
+| `nutriwise_custom_nutrient_goals_phase2b5.sql` | Effective-dated custom goals | Adds **1** table; after Phase 2A |
+| `nutriwise_token_version_phase2c8.sql` | `users.token_version` to revoke JWTs | Adds a column, **0 tables**; run once |
+| `nutriwise_missing_auth_features.sql` | Admin preferences, Google identity, reset attempts | Adds **3** tables; requires `password_reset_tokens` and `users` |
 
-**Never run the base schema or a full seed import against the team's populated database without a verified backup and explicit approval.** The base schema contains table drops.
+The original SQL files `nutriwise_schema_updated` and `nutriwise_seed_data_updated` intentionally have **no `.sql` filename extension**. Open them by selecting **All Files** in MySQL Workbench, or use Workbench's SQL editor to load their contents.
 
-Optional checks against an existing local DB, in MySQL Workbench:
+### Fresh development database (no records to preserve)
+
+Back up first if there is any data that matters. On a truly disposable DB, apply the base schema and reviewed migrations in this order:
+
+1. `nutriwise_schema_updated` (destructive if run against an existing schema)
+2. `nutriwise_seed_data_updated` (optional sample data)
+3. `nutriwise_additions.sql`
+4. `nutriwise_roles.sql`
+5. `nutriwise_nutrient_phase2a.sql`
+6. `nutriwise_custom_nutrient_goals_phase2b5.sql`
+7. `nutriwise_token_version_phase2c8.sql`
+8. `nutriwise_missing_auth_features.sql`
+
+**Do not replay this whole list against a populated database.** Several scripts perform non-idempotent table/index/column changes. Check what is already installed, back up data and apply only missing migrations.
+
+### Existing teammate database: 28 tables → 31 tables
+
+If the teammate already completed the earlier 28-table migrations and has all prerequisites, **back up their local `nutriwise` database**, then run **only** `nutriwise_missing_auth_features.sql` in MySQL Workbench. Do not drop/recreate the database, rerun `nutriwise_schema_updated`, or reapply all migrations.
+
+Verify with:
 
 ```sql
-USE nutriwise;
-SHOW TABLES;
-SHOW COLUMNS FROM users LIKE 'token_version';
-SELECT name, access_type FROM roles;
+SELECT COUNT(*) AS total_tables
+FROM information_schema.tables
+WHERE table_schema = 'nutriwise' AND table_type = 'BASE TABLE';
+
+SELECT table_name
+FROM information_schema.tables
+WHERE table_schema = 'nutriwise'
+  AND table_name IN (
+    'admin_notification_preferences', 'google_identities', 'reset_code_attempts',
+    'admin_notifications', 'content_flags'
+  )
+ORDER BY table_name;
+
+SHOW COLUMNS FROM nutriwise.users LIKE 'token_version';
 ```
 
-The `token_version` column is required by the newer logout-all and change-password logic. A missing column can cause authentication to fail.
+Expected **after the auth migration and before the optional notifications migration**: `total_tables = 31`, the first **three** listed tables exist, and `admin_notifications` / `content_flags` do **not** yet exist. The `token_version` column is needed for session invalidation.
 
-To test connectivity without changing records, run **from `backend/`**:
+For instructions, troubleshooting and a full 31-table inventory, see [database/README.md](database/README.md).
+
+To test MySQL connectivity from `backend/`:
 
 ```powershell
 .\.venv\Scripts\python.exe test_db.py
 ```
 
-Expected success text: `Database connection succeeded.` This runs `SELECT 1` and is **not** a complete schema/feature test.
+The connectivity test only checks `SELECT 1`; it is not a full application/integration test.
 
 ## 5. Start the API
 
@@ -185,6 +233,8 @@ On a different device, use a reachable host and configure CORS/network access ap
 - The server validates the user and role from the DB for protected requests. A suspended account is blocked; role changes may invalidate current tokens.
 - `POST /auth/logout-all` increments the account's token version and revokes **all previously issued access tokens for that user**. Changing the password also revokes older tokens.
 - Flutter's local logout and backend logout-all are different behaviours; client-side logout alone does not revoke a JWT on other devices.
+- Password recovery endpoints (`POST /auth/forgot-password`, `/auth/verify-reset-code`, `/auth/reset-password`) are implemented; local SMTP email delivery was tested using **Mailtrap Email Sandbox**, not production mailboxes.
+- Google ID-token authentication endpoints exist, but end-to-end Google Sign-In requires a configured OAuth client (`GOOGLE_CLIENT_ID`) and Flutter web settings.
 
 A sample non-secret registration request body:
 
@@ -221,6 +271,10 @@ The list below is based on the routers registered in `app/main.py`; routes may g
 | Auth | `POST /auth/login` | Token login; public |
 | Auth | `GET /users/me` | Current account; authenticated |
 | Auth | `POST /auth/logout-all` | Revoke all account tokens; authenticated |
+| Recovery | `POST /auth/forgot-password`, `POST /auth/verify-reset-code`, `POST /auth/reset-password` | Email reset-code flow; SMTP configured per environment |
+| Google auth | `POST /auth/google`, `POST /auth/google/link` | Verify/link Google ID tokens; OAuth client configuration pending |
+| Admin settings | `GET/PUT /admin/notification-preferences` | Read/save admin preference toggles |
+| Admin settings | `GET /admin/external-api-config`, `PUT /admin/external-api-config/{service_name}` | Store external API metadata; not a provider connectivity test |
 | Self-service | `GET /me/profile`, `PUT /me/profile` | Profile read/update; user |
 | Self-service | `POST /me/change-password`, `DELETE /me` | Password change/account deletion; user |
 | Goals | `GET /me/goals`, `PUT /me/goals` | Main nutrition goals; user |
@@ -284,7 +338,9 @@ Team QA handoff checklist:
 - Test recipes (create/edit/delete, favourites, logging) and recommendations.
 - Verify omega-3, omega-6 and custom nutrient math; verify **missing** versus **zero** values.
 - Check that two users cannot modify each other's data.
-- Verify admin account/profile/food/recipe operations and audit entries.
+- Verify admin account/profile/food/recipe operations, preference saving and audit entries.
+- Check reset-code request/verify/reset with a development SMTP sandbox; never paste real tokens in issue reports.
+- Google OAuth and actual admin notifications require their own setup/migration/acceptance checks.
 - Test error responses and browser networking from the actual Flutter device.
 
 Report defects with steps, expected/actual results and **sanitized** error output. Never paste access tokens, passwords, personal records or `.env` content into issues.
@@ -297,6 +353,8 @@ Report defects with steps, expected/actual results and **sanitized** error outpu
 | `Access denied for user` / DB connection failure | MySQL service, DB user permissions and the private `DATABASE_URL`; run `test_db.py` |
 | `Unknown column users.token_version` | Confirm the Phase 2C.8 migration is applied **once**; don't blindly rerun it |
 | `Role 'USER' is missing` | Verify `roles` table and the roles migration/seed state |
+| Teammate has 28 instead of 31 tables | Back up DB; confirm that `database/nutriwise_missing_auth_features.sql` was applied to **their** MySQL server |
+| SMTP reset email is not received | Verify `SMTP_*` in private `.env`; Mailtrap sandbox does not send real-world inbox mail |
 | API `/docs` works but Flutter cannot connect | Backend running? Correct `API_BASE_URL`? Browser CORS? Local firewall? |
 | Another device cannot reach `127.0.0.1:8000` | That address is device-local; use a reachable address with appropriate server binding/network rules |
 | `401` on a protected request | Login token missing, expired or revoked after password change/logout-all |
@@ -307,7 +365,7 @@ Report defects with steps, expected/actual results and **sanitized** error outpu
 
 ## 11. Unfinished / out-of-scope-for-this-snapshot work
 
-The checked-in routers **do not establish** a complete password-reset/email delivery workflow. Some legacy Flutter screens and administrative settings are placeholders. External food API integration (including FatSecret) is unconfirmed. Production hosting, HTTPS, secrets rotation, backups, CI/CD and full end-to-end acceptance tests still require team decisions and execution.
+The backend supports password recovery with SMTP and a locally verified **Mailtrap Email Sandbox**; production email delivery remains unconfigured. Notification preferences and API metadata are stored, but **actual administrator notifications/content flags are not part of the verified 31-table schema** and need a separate migration, corresponding code and tests. Google OAuth needs an approved client ID and end-to-end validation. External food/recipe provider integration (including FatSecret) is unconfirmed. Production hosting, HTTPS, secrets rotation, database backup/restore, CI/CD and full end-to-end acceptance testing are pending.
 
 ## 12. Maintainer checklist for changing backend behaviour
 

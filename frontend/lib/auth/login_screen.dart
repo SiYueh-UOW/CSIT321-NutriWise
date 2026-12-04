@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../theme.dart';
 import '../widgets/app_message.dart';
 import 'auth_state.dart';
+import 'google_sign_in_action.dart';
 import '../services/food_service.dart';
 
 /// Login — the one screen shared by App Users and System Admins.
@@ -64,6 +65,25 @@ class _LoginScreenState extends State<LoginScreen> {
       if (mounted) {
         setState(() => _isLoading = false);
       }
+    }
+  }
+
+  // Uses the same home-route logic as email/password login.
+  Future<void> _handleGoogleToken(String idToken) async {
+    if (_isLoading) return;
+    setState(() => _isLoading = true);
+    try {
+      final auth = context.read<AuthState>();
+      await auth.loginWithGoogleIdToken(idToken);
+      if (!mounted) return;
+      Navigator.pushReplacementNamed(context, auth.homeRoute);
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(error.toString())),
+      );
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
     }
   }
 
@@ -206,45 +226,8 @@ class _LoginScreenState extends State<LoginScreen> {
 
               SizedBox(
                 height: 48,
-                child: OutlinedButton.icon(
-                  onPressed: () {
-                    // TODO: wire up Google sign-in (there is no Google OAuth
-                    // support on the backend yet — /auth/login only accepts
-                    // email + password). Steps to wire this up once the
-                    // backend team adds it:
-                    //   1. Add the google_sign_in package and backend
-                    //      endpoint (e.g. POST /auth/google with the Google
-                    //      ID token), returning the same access-token shape
-                    //      /auth/login already returns.
-                    //   2. Call it here, then feed the result into
-                    //      AuthState the same way the email/password login
-                    //      above does (context.read<AuthState>().loginWithTokens(...)
-                    //      or equivalent), and navigate with
-                    //      Navigator.pushNamedAndRemoveUntil(context, auth.homeRoute, (r) => false).
-                    //   3. Show showErrorMessage(context, ...) on failure,
-                    //      matching the pattern used elsewhere on this screen.
-                  },
-                  icon: const Icon(
-                    Icons.g_mobiledata,
-                    size: 22,
-                    color: AppColors.textPrimary,
-                  ),
-                  label: const Text(
-                    'Continue with Google',
-                    style: TextStyle(
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.textPrimary,
-                    ),
-                  ),
-                  style: OutlinedButton.styleFrom(
-                    side: const BorderSide(
-                      color: AppColors.cardBorder,
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
-                ),
+                // Google sign-in uses the backend token flow.
+                child: GoogleSignInAction(onIdToken: _handleGoogleToken),
               ),
 
               const SizedBox(height: 32),
