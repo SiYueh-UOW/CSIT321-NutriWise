@@ -125,7 +125,7 @@ class _DiaryScreenState extends State<DiaryScreen> {
 
     // Food logs without a catalogue food ID (including recipe snapshots)
     // are editable: FastAPI scales their *saved* nutrients, preserving history.
-    final changed = await Navigator.pushNamed<bool>(
+    final changed = await Navigator.pushNamed(
       context,
       '/log-food',
       arguments: LogFoodArgs(editingSaved: log),
