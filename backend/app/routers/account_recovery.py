@@ -1,7 +1,8 @@
-"""Password recovery: code is never stored or logged in plaintext.
+"""Password recovery: reset codes are never stored or logged in plaintext.
 
-A configured SMTP server is required; this module intentionally never returns
-reset codes in HTTP responses or prints them to application logs.
+Mailtrap's HTTPS Sandbox API is used when configured. Existing SMTP delivery
+remains available for local development; neither method returns codes in HTTP
+responses. Sandbox messages never reach recipients' real inboxes.
 """
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
@@ -9,7 +10,7 @@ import hashlib
 import hmac
 import secrets
 import smtplib
-
+import requests
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy import select
@@ -34,18 +35,65 @@ def _code_hash(code: str, user_id: int) -> str:
     return hmac.new(settings.jwt_secret.encode('utf-8'), text, hashlib.sha256).hexdigest()
 
 
+def _mailtrap_selected() -> bool:
+    # A partially configured Mailtrap provider must not silently fall back to
+    # SMTP. This prevents unexpected use of a different delivery channel.
+    return bool(settings.mailtrap_api_token or settings.mailtrap_sandbox_id)
+
+
 def _mail_ready() -> bool:
-    return all((settings.smtp_host, settings.smtp_from_email,
-                settings.smtp_username, settings.smtp_password))
+    if _mailtrap_selected():
+        return bool(all((settings.mailtrap_api_token, settings.mailtrap_sandbox_id,
+                         settings.mailtrap_from_email)))
+    return bool(all((settings.smtp_host, settings.smtp_from_email,
+                     settings.smtp_username, settings.smtp_password)))
+
+
+class MailDeliveryError(Exception):
+    """Delivery failed without exposing provider responses or reset codes."""
 
 
 def _send_code(email: str, code: str) -> None:
+    message_body = (
+        f'Your NutriWise reset code is {code}. It expires in 10 minutes. '
+        'If you did not request this, you can ignore this message.'
+    )
+    if _mailtrap_selected():
+        # Do not send a request to an arbitrary URL from user input. The base
+        # URL is an operator-controlled setting, not a request parameter.
+        base_url = settings.mailtrap_api_base_url.rstrip('/')
+        if base_url != 'https://sandbox.api.mailtrap.io':
+            raise MailDeliveryError('Unexpected Mailtrap Sandbox API base URL')
+        sandbox_id = settings.mailtrap_sandbox_id
+        if not sandbox_id.isdecimal():
+            raise MailDeliveryError('Invalid Mailtrap Sandbox ID configuration')
+        response = requests.post(
+            f'{base_url}/api/send/{sandbox_id}',
+            headers={'Authorization': f'Bearer {settings.mailtrap_api_token}'},
+            json={
+                'from': {'email': settings.mailtrap_from_email, 'name': 'NutriWise'},
+                'to': [{'email': email}],
+                'subject': 'Your NutriWise password reset code',
+                'text': message_body,
+            },
+            timeout=10,
+        )
+        response.raise_for_status()
+        # Mailtrap normally returns JSON including a success flag. A response
+        # declaring failure must never be treated as delivered.
+        try:
+            result = response.json()
+        except ValueError as exc:
+            raise MailDeliveryError('Non-JSON response from Mailtrap') from exc
+        if not isinstance(result, dict) or result.get('success') is False:
+            raise MailDeliveryError('Mailtrap did not accept the message')
+        return
+
     message = EmailMessage()
     message['From'] = settings.smtp_from_email
     message['To'] = email
     message['Subject'] = 'Your NutriWise password reset code'
-    message.set_content(f'Your NutriWise reset code is {code}. It expires in 10 minutes. '
-                        'If you did not request this, you can ignore this message.')
+    message.set_content(message_body)
     if settings.smtp_port == 465:
         with smtplib.SMTP_SSL(settings.smtp_host, settings.smtp_port, timeout=10) as smtp:
             smtp.login(settings.smtp_username, settings.smtp_password)
@@ -118,7 +166,7 @@ def forgot_password(body: ForgotPasswordIn, db: Session = Depends(get_db)):
     db.commit()
     try:
         _send_code(user.email, code)
-    except (OSError, smtplib.SMTPException):
+    except (OSError, smtplib.SMTPException, requests.RequestException, MailDeliveryError):
         db.delete(record)
         db.commit()
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, 'Email delivery unavailable')
