@@ -1,26 +1,22 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../auth/auth_state.dart';
 import '../../services/admin_account_management_service.dart';
+import '../../services/admin_password_service.dart';
 import '../../widgets/app_message.dart';
 import '../../widgets/simple_form_screen.dart';
 
-/// Account settings sub-screen, reached from Account (US#2).
-/// Lets the admin update their own display name through FastAPI's
-/// admin-user-management endpoint (PATCH /admin/users/{id}), which is the
-/// only endpoint an admin account can use on itself: /me/* is restricted to
-/// app-user (USER role) accounts only (see backend/app/routers/me.py, whose
-/// router-level dependency is require_user), so it 403s for an admin.
-/// The sign-in email is shown for reference only — the backend does not
-/// currently support changing it from here. The password fields are kept
-/// in the UI to show the feature, but changing the admin's own password
-/// isn't wired to the backend yet — see the TODO in _save() below.
+/// Account settings (US#2). Preserves the existing form and FastAPI profile edit.
+/// The signed-in ADMIN can also change their own password securely.
 class AdminAccountSettingsScreen extends StatefulWidget {
   const AdminAccountSettingsScreen({super.key});
 
   @override
-  State<AdminAccountSettingsScreen> createState() => _AdminAccountSettingsScreenState();
+  State<AdminAccountSettingsScreen> createState() =>
+      _AdminAccountSettingsScreenState();
 }
 
 class _AdminAccountSettingsScreenState extends State<AdminAccountSettingsScreen> {
@@ -28,7 +24,9 @@ class _AdminAccountSettingsScreenState extends State<AdminAccountSettingsScreen>
   final _emailController = TextEditingController();
   final _currentPasswordController = TextEditingController();
   final _newPasswordController = TextEditingController();
+  final _confirmPasswordController = TextEditingController();
   final _service = AdminAccountManagementService();
+  final _passwordService = AdminPasswordService();
 
   AdminAccountRecord? _record;
   bool _loading = true;
@@ -47,6 +45,7 @@ class _AdminAccountSettingsScreenState extends State<AdminAccountSettingsScreen>
     _emailController.dispose();
     _currentPasswordController.dispose();
     _newPasswordController.dispose();
+    _confirmPasswordController.dispose();
     super.dispose();
   }
 
@@ -59,9 +58,6 @@ class _AdminAccountSettingsScreenState extends State<AdminAccountSettingsScreen>
       return;
     }
     try {
-      // GET /admin/users/{id} is an admin-only endpoint, but it allows an
-      // admin to look up ANY account by id, including their own — unlike
-      // /me/profile, which is restricted to app-user accounts.
       final record = await _service.getUser(token, userId);
       if (!mounted) return;
       _record = record;
@@ -72,7 +68,8 @@ class _AdminAccountSettingsScreenState extends State<AdminAccountSettingsScreen>
       if (!mounted) return;
       setState(() {
         _loading = false;
-        _error = 'Could not load account details: ${e.toString().replaceFirst('Exception: ', '')}';
+        _error = 'Could not load account details: '
+            '${e.toString().replaceFirst('Exception: ', '')}';
       });
     }
   }
@@ -86,60 +83,89 @@ class _AdminAccountSettingsScreenState extends State<AdminAccountSettingsScreen>
       showErrorMessage(context, 'Please log in again.');
       return;
     }
+
     final name = _nameController.text.trim();
     if (name.isEmpty) {
       showErrorMessage(context, 'Please enter a full name.');
       return;
     }
-    final newPassword = _newPasswordController.text;
+
     final currentPassword = _currentPasswordController.text;
-    if (newPassword.isNotEmpty || currentPassword.isNotEmpty) {
+    final newPassword = _newPasswordController.text;
+    final confirmPassword = _confirmPasswordController.text;
+    final changingPassword = currentPassword.isNotEmpty ||
+        newPassword.isNotEmpty || confirmPassword.isNotEmpty;
+    final changingName = name != _record!.fullName.trim();
+
+    if (changingPassword) {
       if (currentPassword.isEmpty) {
-        showErrorMessage(context, 'Enter your current password to set a new one.');
+        showErrorMessage(context, 'Enter your current password.');
         return;
       }
       if (newPassword.length < 8) {
         showErrorMessage(context, 'New password must be at least 8 characters.');
         return;
       }
-      // TODO: there is no backend endpoint yet for an admin to change their
-      // own password (/me/change-password is restricted to app-user
-      // accounts only — see backend/app/routers/me.py's router-level
-      // require_user dependency — and there is no equivalent under
-      // /admin). The fields above are kept in the UI on purpose (for demo/
-      // presentation), but there is nothing to call yet. Steps to wire this
-      // up once the backend team adds an endpoint:
-      //   1. Add e.g. POST /admin/me/change-password (current_password,
-      //      new_password) that verifies the admin's current password,
-      //      hashes the new one, and increments token_version the same way
-      //      backend/app/routers/me.py's change_password() already does for
-      //      app users (see that function for the exact pattern to copy).
-      //   2. Add a matching method to a service here, e.g.:
-      //        Future<void> changeAdminPassword(String token, {required String currentPassword, required String newPassword}) async { ... }
-      //   3. Call it below in a try/catch alongside the name update; on
-      //      success, log the admin out and redirect to '/login' (same
-      //      pattern as the user-side change_password_screen.dart), since
-      //      the password changed.
-      showErrorMessage(context,
-          'Password changes aren\'t wired to the backend yet — there\'s no endpoint for an admin to change their own password.');
+      if (newPassword.length > 128 || utf8.encode(newPassword).length > 72) {
+        showErrorMessage(context, 'New password must not exceed 72 bytes.');
+        return;
+      }
+      if (newPassword == currentPassword) {
+        showErrorMessage(context, 'Choose a password different from the current one.');
+        return;
+      }
+      if (newPassword != confirmPassword) {
+        showErrorMessage(context, 'New passwords do not match.');
+        return;
+      }
+    }
+
+    if (!changingName && !changingPassword) {
+      showErrorMessage(context, 'There are no changes to save.');
       return;
     }
 
     setState(() => _saving = true);
+    bool nameSaved = false;
     try {
-      await _service.updateUser(
-        token, userId,
-        fullName: name,
-        email: _record!.email,
-        roleId: _record!.roleId,
-      );
+      // Update the name BEFORE changing the password, because changing it
+      // revokes the current token. If password verification fails, explain
+      // that the name may already have been saved.
+      if (changingName) {
+        await _service.updateUser(
+          token,
+          userId,
+          fullName: name,
+          email: _record!.email,
+          roleId: _record!.roleId,
+        );
+        nameSaved = true;
+      }
+
+      if (changingPassword) {
+        await _passwordService.changePassword(
+          accessToken: token,
+          currentPassword: currentPassword,
+          newPassword: newPassword,
+        );
+        if (!mounted) return;
+        _currentPasswordController.clear();
+        _newPasswordController.clear();
+        _confirmPasswordController.clear();
+        auth.logout();
+        Navigator.pushNamedAndRemoveUntil(context, '/login', (route) => false);
+        // Password change revokes this token and all other sessions.
+        return;
+      }
 
       if (!mounted) return;
       showSuccessMessage(context, 'Account updated successfully.');
       Navigator.pop(context);
     } catch (e) {
       if (!mounted) return;
-      showErrorMessage(context, e.toString().replaceFirst('Exception: ', ''));
+      final message = e.toString().replaceFirst('Exception: ', '');
+      showErrorMessage(context,
+          nameSaved ? 'Name was saved, but password change failed: $message' : message);
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -187,6 +213,16 @@ class _AdminAccountSettingsScreenState extends State<AdminAccountSettingsScreen>
           hint: 'Leave blank to keep current password',
           controller: _newPasswordController,
           obscure: true,
+        ),
+        AppFormField(
+          label: 'Confirm new password',
+          hint: 'Re-enter your new password',
+          controller: _confirmPasswordController,
+          obscure: true,
+        ),
+        const Text(
+          'Changing your password signs you out of all sessions.',
+          style: TextStyle(fontSize: 11, color: Colors.grey),
         ),
       ],
       onSave: _saving ? () {} : _save,
